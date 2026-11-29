@@ -186,7 +186,7 @@ def _cwh_lqr(env, q_pos, q_vel, r_acc, dt=None, method="symplectic"):
 
     # ---- batched path: each env has its own (q_pos, q_vel, r_acc) --------
     dev = env.device
-    f64 = COMPUTE_DTYPE
+    f64 = torch.float64
     Ad_t = torch.as_tensor(Ad, device=dev, dtype=f64)  # [6, 6]
     Bd_t = torch.as_tensor(Bd, device=dev, dtype=f64)  # [6, 3]
     I3t = torch.eye(3, device=dev, dtype=f64)
@@ -207,21 +207,21 @@ def _cwh_lqr(env, q_pos, q_vel, r_acc, dt=None, method="symplectic"):
     Q[:, 3:, 3:] = qv[:, None, None] * I3t
     R = ra[:, None, None] * I3t  # [n, 3, 3]
 
-    # discrete-time algebraic Riccati fixed-point iteration
+    # discrete-time algebraic Riccati fixed-point iteration (float64 so 1e-10 converges)
     P = Q.clone()
-    for _ in range(500):
+    for it in range(500):
         BtP = Bd_t.T @ P  # [n, 3, 6]
         S = R + BtP @ Bd_t  # [n, 3, 3]
         K = torch.linalg.solve(S, BtP @ Ad_t)  # [n, 3, 6]
         P_new = Ad_t.T @ P @ (Ad_t - Bd_t @ K) + Q
-        if (P_new - P).abs().max().item() < 1e-10:
+        if (it % 10 == 9 or it == 0) and (P_new - P).abs().max().item() < 1e-10:
             P = P_new
             break
         P = P_new
     BtP = Bd_t.T @ P
     S = R + BtP @ Bd_t
     K = torch.linalg.solve(S, BtP @ Ad_t)
-    return K
+    return K.to(COMPUTE_DTYPE)
 
 
 def _cwh_symplectic_Ad(env):
@@ -1051,11 +1051,11 @@ class QuadXCascadePIDBaseline(Baseline):
         e_p = p - _quadx_current_target(o, R)
 
         # outer PID -> desired acceleration (conditional anti-windup)
-        a_prev = -self.kp_pos * e_p - self.kd_pos * v_w + self.i_acc
+        a_prev = -self.kp_pos * e_p - self.kd_pos * v_w - self.i_acc
         clipped_prev = a_prev.norm(dim=-1) > self.a_max
         i_new = (self.i_acc + self.ki_pos * e_p * self.dt).clamp(-self.i_max, self.i_max)
         self.i_acc.copy_(torch.where(clipped_prev[:, None], self.i_acc, i_new))
-        a_raw = -self.kp_pos * e_p - self.kd_pos * v_w + self.i_acc
+        a_raw = -self.kp_pos * e_p - self.kd_pos * v_w - self.i_acc
         a_norm = a_raw.norm(dim=-1)
         clipped = a_norm > self.a_max
         self.sat_acc += clipped.to(COMPUTE_DTYPE)
@@ -1284,9 +1284,9 @@ class FixedwingAutopilotBaseline(Baseline):
         # wide max-bank return loops around far-side waypoints.  When close to
         # the boundary AND moving outward, override with a bank toward the
         # origin (classical boundary avoidance).
-        v_toward = -(p * v_w).sum(-1) / pn.clamp_min(1e-6)
+        v_outward = (p * v_w).sum(-1) / pn.clamp_min(1e-6)
         w_shield = torch.sigmoid((pn - self.pn_shield) / 4.0) * torch.sigmoid(
-            (v_toward - self.v_shield_min) / 1.0
+            (v_outward - self.v_shield_min) / 1.0
         )
         if bool(w_shield.any()):
             # Safety overrides the altitude-priority bank cap: a boundary
@@ -1546,7 +1546,7 @@ class FixedwingPIDBaseline(Baseline):
         # contains q_coord = r tan(phi) that does not change the Euler pitch.
         # Removing it lets the inner loop regulate the angle-of-attack-bearing
         # pitch instead of chasing the turn itself (constant, non-adaptive).
-        q_coord = wb[:, 2] * torch.tan(roll)
+        q_coord = wb[:, 2] * torch.tan(roll.clamp(-1.45, 1.45))
         e_q = q_ref - (wb[:, 1] - q_coord)
         i_q = (self.i_pitch_rate + self.k_i_pitch_rate * e_q * self.dt).clamp(
             -self.i_pitch_rate_max, self.i_pitch_rate_max
@@ -2954,9 +2954,9 @@ class TransferQLawBaseline(Baseline):
 
     def _q_partials(self, a, e):
         """Q(a, e) and its exact partials (autodiff through the grid maxima)."""
-        a = a.detach().requires_grad_(True)
-        e = e.detach().requires_grad_(True)
-        with torch.enable_grad():
+        with torch.inference_mode(False), torch.enable_grad():
+            a = a.detach().clone().requires_grad_(True)
+            e = e.detach().clone().requires_grad_(True)
             p = a * (1.0 - e * e)
             h = torch.sqrt(self.mu * p)
             sg, cg = self._sin_g, self._cos_g
@@ -3012,7 +3012,7 @@ class TransferQLawBaseline(Baseline):
         d_xx = mag.max(-1).values
 
         burn = (d_norm >= self.eta_min * d_xx) & (d_norm > 0.0)
-        scale = torch.where(burn, 1.0 / d_norm.clamp_min(1e-300), torch.zeros_like(d_norm))
+        scale = torch.where(burn, 1.0 / d_norm.clamp_min(1e-30), torch.zeros_like(d_norm))
         u_r, u_t = -d_r * scale, -d_t * scale
         return (u_r[:, None] * rhat + u_t[:, None] * that).to(torch.float32)
 
@@ -3272,7 +3272,6 @@ class DockingCWHLQRBaseline(Baseline):
                 * self.isp
                 * self.g0
                 / (remaining * self.dt)
-                * self.mass
             )
             f_allow = f_allow.clamp_min(0.5 * self.f_max).unsqueeze(
                 -1
@@ -3798,11 +3797,11 @@ class QuadplaneHybridBaseline(Baseline):
         V_forward = vb[:, 0]
 
         # outer PID -> desired acceleration (conditional anti-windup)
-        a_prev = -self.KP_POS * e_p - self.KD_POS * v_w + self.i_acc
+        a_prev = -self.KP_POS * e_p - self.KD_POS * v_w - self.i_acc
         clipped_prev = a_prev.norm(dim=-1) > self.A_MAX
         i_new = (self.i_acc + self.KI_POS * e_p * self.dt).clamp(-self.I_MAX, self.I_MAX)
         self.i_acc.copy_(torch.where(clipped_prev[:, None], self.i_acc, i_new))
-        a_raw = -self.KP_POS * e_p - self.KD_POS * v_w + self.i_acc
+        a_raw = -self.KP_POS * e_p - self.KD_POS * v_w - self.i_acc
         a_norm = a_raw.norm(dim=-1)
         a_des = a_raw * (self.A_MAX / a_norm.clamp_min(self.A_MAX))[:, None]
 

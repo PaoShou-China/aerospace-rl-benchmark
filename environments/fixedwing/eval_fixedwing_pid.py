@@ -96,7 +96,7 @@ def load_policy(kind, env, out):
     if not (cfg_path.exists() and ckpt.exists()):
         return None
     cfg = json.loads(cfg_path.read_text())
-    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir="/tmp/eval_tb", device=str(env.device))
+    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir=__import__("tempfile").mkdtemp(prefix="eval_tb_"), device=str(env.device))
     runner.load(str(ckpt))
     actor = runner.alg.actor.eval()
 

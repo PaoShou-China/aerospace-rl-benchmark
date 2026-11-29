@@ -51,6 +51,30 @@ class KLAnchorPPO(PPO):
         self.bc_anchor = None
         self._anchor_calls = 0
 
+    def save(self) -> dict:
+        saved = super().save()
+        if self.bc_anchor is not None:
+            saved["bc_anchor_state_dict"] = self.bc_anchor.state_dict()
+        saved["kl_anchor_coef"] = float(self.kl_anchor_coef)
+        saved["kl_anchor_decay_updates"] = int(self.kl_anchor_decay_updates)
+        saved["bc_anchor_calls"] = int(self._anchor_calls)
+        return saved
+
+    def load(self, loaded_dict: dict, load_optimizer: bool = True):
+        infos = super().load(loaded_dict, load_optimizer=load_optimizer)
+        if "bc_anchor_state_dict" in loaded_dict:
+            self.bc_anchor = copy.deepcopy(self.actor).eval()
+            self.bc_anchor.load_state_dict(loaded_dict["bc_anchor_state_dict"])
+            for p in self.bc_anchor.parameters():
+                p.requires_grad_(False)
+        if "kl_anchor_coef" in loaded_dict:
+            self.kl_anchor_coef = float(loaded_dict["kl_anchor_coef"])
+        if "kl_anchor_decay_updates" in loaded_dict:
+            self.kl_anchor_decay_updates = int(loaded_dict["kl_anchor_decay_updates"])
+        if "bc_anchor_calls" in loaded_dict:
+            self._anchor_calls = int(loaded_dict["bc_anchor_calls"])
+        return infos
+
     def set_bc_anchor(self, coef: float | None = None, decay_updates: int | None = None):
         """Freeze a copy of the current actor as the BC target."""
         if self.bc_anchor is not None:

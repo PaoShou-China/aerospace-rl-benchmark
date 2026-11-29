@@ -356,7 +356,7 @@ def _rl_policy(task_dir, env):
     from rsl_rl.runners import OnPolicyRunner  # noqa: E402
 
     runner = OnPolicyRunner(
-        RslVecEnv(env), cfg, log_dir="/tmp/qlaw_eval_tb", device=str(env.device)
+        RslVecEnv(env), cfg, log_dir=__import__("tempfile").mkdtemp(prefix="qlaw_eval_tb_"), device=str(env.device)
     )
     runner.load(str(task_dir / "checkpoint.pt"))
     return runner.alg.actor.eval()

@@ -38,7 +38,7 @@ def _load_student(checkpoint, env):
     init_std = cfg.get('actor', {}).get('distribution_cfg', {}).get('init_std')
     if isinstance(init_std, list):
         cfg['actor']['distribution_cfg']['init_std'] = torch.tensor(init_std)
-    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir='/tmp/cp_dagger_tb',
+    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir=__import__("tempfile").mkdtemp(prefix="cp_dagger_tb_"),
                             device=str(env.device))
     runner.load(str(checkpoint))
     return runner.alg.actor.eval()

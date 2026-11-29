@@ -126,7 +126,7 @@ def _save_retries(retries):
 def _retry_job(job):
     """Re-run a failed training job. ``job`` is (task, method, seed) and we
     trust run_training(..., clean=True) to wipe the old directory."""
-    return _train_job(job)
+    return _subprocess_train_job(job)
 
 
 def _subprocess_train_job(job):
@@ -360,13 +360,17 @@ def _baseline_job(job):
     t0 = time.perf_counter()
     name = variant or "default"
     out = OUT_ROOT / task / "baselines" / name / f"seed_{eval_seed}"
-    if (out / "baseline.json").exists():
+    expected = out / (f"baseline_{variant}.json" if variant else "baseline.json")
+    if expected.exists() or (out / "baseline.json").exists():
         return
     out.mkdir(parents=True, exist_ok=True)
     # baseline_eval restores the training env_kwargs from out/config.json:
     # copy the task's ppo_scratch training config so baselines see the same
     # wind / reward-variant conditions as the learned policies.
     src = OUT_ROOT / task / "ppo_scratch" / "seed_11" / "config.json"
+    if not src.exists():
+        cands = sorted((OUT_ROOT / task).glob("*/*/config.json"))
+        src = cands[0] if cands else src
     if src.exists() and not (out / "config.json").exists():
         shutil.copy(src, out / "config.json")
     cmd = [
@@ -455,21 +459,18 @@ def main():
             if not wave:
                 if exhausted:
                     _log(f"=== {len(exhausted)} jobs hit MAX_RETRIES -- see {RETRY_QUEUE} ===")
-                RETRY_QUEUE.unlink(missing_ok=True)
+                else:
+                    RETRY_QUEUE.unlink(missing_ok=True)
                 break
             _log(f"=== retry wave ({len(wave)} jobs exhausted={len(exhausted)}) ===")
+            _save_retries(exhausted)
             _run_pool(wave, _retry_job, args.workers)
-            # Filter: succeeded jobs have run.json now; failed ones are re-queued
-            # by _train_job itself and we re-load.
+            # Filter: succeeded jobs have run.json now; failed ones were re-queued
+            # by _subprocess_train_job itself and we re-load.
             current = _load_retries()
-            if exhausted:
-                # merge exhausted back so the next outer loop iteration can
-                # surface them; we only break when current is empty OR all are
-                # exhausted.
-                pass
-            # _train_job already appended new failures with attempt=1; bump
-            # attempt counter on pre-existing entries we just retried.
-            seen = {tuple(r["job"]): r for r in current}
+            seen = {tuple(r["job"]): r for r in exhausted}
+            for r in current:
+                seen[tuple(r["job"])] = r
             for entry in retries:
                 j = tuple(entry["job"])
                 if j in wave and j in seen:

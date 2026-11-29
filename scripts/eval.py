@@ -166,7 +166,9 @@ def main():
             "flash_sac checkpoints are no longer supported (algorithm removed); "
             f"re-train with PPO to evaluate {ckpt}"
         )
-    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir="/tmp/eval_tb", device=str(env.device))
+    import tempfile
+    _tb_dir = tempfile.TemporaryDirectory(prefix="eval_tb_")
+    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir=_tb_dir.name, device=str(env.device))
     runner.load(str(ckpt))
     actor = runner.alg.actor.eval()
     policy = actor

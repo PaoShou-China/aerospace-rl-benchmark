@@ -456,15 +456,26 @@ def run_training(
         steps_per_iter = cfg["num_steps_per_env"]
     else:
         raise ValueError(f"unknown algo {algo!r} (expected 'ppo')")
-    if runner_init_hook is not None:
+    if resume:
+        cands = sorted(out.glob("model_*.pt"), key=lambda p: int(p.stem.split("_")[1]))
+        ckpt = cands[-1] if cands else out / "checkpoint.pt"
+        if ckpt.exists():
+            runner.load(str(ckpt))
+            print(f"resumed from {ckpt}", flush=True)
+            resumed = True
+        else:
+            print("no checkpoint found, training from scratch", flush=True)
+            resumed = False
+    else:
+        resumed = False
+    if runner_init_hook is not None and not resumed:
         # residual arms zero the actor's output layer so the untrained
-        # deterministic residual is exactly zero; the hook never runs on resume
-        # (a loaded checkpoint must be preserved).
-        if not resume:
-            hook_info = runner_init_hook(runner)
-            if hook_info:
-                experiment_meta = dict(experiment_meta or {})
-                experiment_meta["runner_init_hook"] = hook_info
+        # deterministic residual is exactly zero; the hook never runs when
+        # an existing checkpoint was actually resumed.
+        hook_info = runner_init_hook(runner)
+        if hook_info:
+            experiment_meta = dict(experiment_meta or {})
+            experiment_meta["runner_init_hook"] = hook_info
     cfg["env_kwargs"] = dict(env_kwargs)
     cfg["env_kwargs"].update(getattr(env, "benchmark_env_kwargs", {}))
     if "benchmark" in env.cfg:
@@ -482,18 +493,6 @@ def run_training(
         }
     # Persist the contract before training, including interrupted runs.
     (out / "config.json").write_text(json.dumps(cfg, indent=2))
-    if resume:
-        cands = sorted(out.glob("model_*.pt"), key=lambda p: int(p.stem.split("_")[1]))
-        ckpt = cands[-1] if cands else out / "checkpoint.pt"
-        if ckpt.exists():
-            runner.load(str(ckpt))
-            print(f"resumed from {ckpt}", flush=True)
-            resumed = True
-        else:
-            print("no checkpoint found, training from scratch", flush=True)
-            resumed = False
-    else:
-        resumed = False
     _init_seconds = time.perf_counter() - _t0
     if bc_warmstart:
         if algo != "ppo":
@@ -827,11 +826,14 @@ def run_training(
     if bc_anchor:
         if algo != "ppo" or not hasattr(runner.alg, "set_bc_anchor"):
             raise ValueError("bc_anchor requires the KLAnchorPPO algorithm (kl_anchor_coef > 0)")
-        runner.alg.set_bc_anchor(
-            coef=bc_anchor.get("coef"), decay_updates=bc_anchor.get("decay_updates")
-        )
+        if getattr(runner.alg, "bc_anchor", None) is None:
+            runner.alg.set_bc_anchor(
+                coef=bc_anchor.get("coef"), decay_updates=bc_anchor.get("decay_updates")
+            )
         experiment_meta = dict(experiment_meta or {})
         experiment_meta["bc_anchor"] = dict(bc_anchor)
+        cfg["experiment_meta"] = copy.deepcopy(experiment_meta)
+        (out / "config.json").write_text(json.dumps(cfg, indent=2))
         print(f"[anchor] frozen BC KL target enabled: {bc_anchor}", flush=True)
 
     improvement_schedule = any(
@@ -943,14 +945,20 @@ def run_training(
         hook_history = []
         done = 0
         applied_curriculum_items = []
+        if segment_hook is not None and hasattr(segment_hook, "initial_fraction"):
+            from algorithms.residual.residual_env import _find_residual
+            _res = _find_residual(env)
+            if _res is not None:
+                _res.set_authority_fraction(segment_hook.initial_fraction)
         if lr_cosine:
             lr0 = cfg["algorithm"]["learning_rate"]
+            lr_init = float(learning_rate_end) if lr_warmup_updates else lr0
             warmup = (
                 max(1, int(lr_warmup_updates)) if lr_warmup_updates else max(1, int(1e-6 * updates))
             )
 
             def _apply_lr(at):
-                lr = _warmup_cosine_decay(at, lr0, lr0, learning_rate_end, warmup, updates)
+                lr = _warmup_cosine_decay(at, lr_init, lr0, learning_rate_end, warmup, updates)
                 runner.alg.learning_rate = lr
                 for group in runner.alg.optimizer.param_groups:
                     group["lr"] = lr
@@ -966,21 +974,25 @@ def run_training(
                     print(
                         f"[freeze] actor requires_grad={not frozen} at {done}/{updates}", flush=True
                     )
-            n = min(chunk, updates - done)
+            nxt = min([m for m in milestones if m > done] or [updates])
+            n = min(chunk, nxt - done, updates - done)
             runner.learn(n)
             done += n
             if lr_cosine:
                 _apply_lr(done)
             if sigma_anneal_to is not None:
-                frac = min(1.0, done / float(updates))
-                sigma = sigma0 + (float(sigma_anneal_to) - sigma0) * frac
-                with torch.no_grad():
-                    dist = runner.alg.actor.distribution
-                    if hasattr(dist, "log_std_param"):
-                        dist.log_std_param.fill_(math.log(sigma))
-                    elif hasattr(dist, "std_param"):
-                        dist.std_param.fill_(sigma)
-                print(f"[sigma] update {done}/{updates}: sigma {sigma:.4f}", flush=True)
+                dist = runner.alg.actor.distribution
+                if hasattr(dist, "log_std_param") or hasattr(dist, "std_param"):
+                    if math.isnan(sigma0):
+                        sigma0 = _actor_std(runner)
+                    frac = min(1.0, done / float(updates))
+                    sigma = max(1e-6, sigma0 + (float(sigma_anneal_to) - sigma0) * frac)
+                    with torch.no_grad():
+                        if hasattr(dist, "log_std_param"):
+                            dist.log_std_param.fill_(math.log(sigma))
+                        elif hasattr(dist, "std_param"):
+                            dist.std_param.fill_(sigma)
+                    print(f"[sigma] update {done}/{updates}: sigma {sigma:.4f}", flush=True)
             if env_curriculum:
                 progress = done / float(updates)
                 for idx, item in enumerate(env_curriculum):
@@ -1022,12 +1034,13 @@ def run_training(
         # BEFORE the first chunk, so no update ever runs at a lr the schedule
         # never prescribes.
         lr0 = cfg["algorithm"]["learning_rate"]
+        lr_init = float(learning_rate_end) if lr_warmup_updates else lr0
         warmup = (
             max(1, int(lr_warmup_updates)) if lr_warmup_updates else max(1, int(1e-6 * updates))
         )
         step = max(1, updates // 100)
         done = 0
-        lr = _warmup_cosine_decay(0, lr0, lr0, learning_rate_end, warmup, updates)
+        lr = _warmup_cosine_decay(0, lr_init, lr0, learning_rate_end, warmup, updates)
         runner.alg.learning_rate = lr
         for group in runner.alg.optimizer.param_groups:
             group["lr"] = lr
@@ -1035,7 +1048,7 @@ def run_training(
             n = min(step, updates - done)
             runner.learn(n)
             done += n
-            lr = _warmup_cosine_decay(done, lr0, lr0, learning_rate_end, warmup, updates)
+            lr = _warmup_cosine_decay(done, lr_init, lr0, learning_rate_end, warmup, updates)
             runner.alg.learning_rate = lr
             for group in runner.alg.optimizer.param_groups:
                 group["lr"] = lr
@@ -1072,15 +1085,17 @@ def run_training(
             return sigma, lr
 
         sigma, lr = _couple()
-        print(f"[lr-sigma] init: sigma {sigma:.3f} -> lr {lr:.2e}", flush=True)
+        lr_str = f"{lr:.2e}" if lr is not None else "unchanged"
+        print(f"[lr-sigma] init: sigma {sigma:.3f} -> lr {lr_str}", flush=True)
         done = 0
         while done < updates:
             n = min(25, updates - done)
             runner.learn(n)
             done += n
             sigma, lr = _couple()
+            lr_str = f"{lr:.2e}" if lr is not None else "unchanged"
             print(
-                f"[lr-sigma] update {done}/{updates}: sigma {sigma:.3f} -> lr {lr:.2e}", flush=True
+                f"[lr-sigma] update {done}/{updates}: sigma {sigma:.3f} -> lr {lr_str}", flush=True
             )
     else:
         runner.learn(updates)

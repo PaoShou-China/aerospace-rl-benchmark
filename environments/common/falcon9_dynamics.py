@@ -108,12 +108,12 @@ def atmosphere_eval(h_world: Tensor, p: Falcon9Params = P) -> Tuple[Tensor, Tens
     # (K/m x km) made the tropospheric lapse 1000x too weak.
     T = Tb + Lb * dz
     # Pressure
-    p_out = torch.zeros_like(h)
     exp_mask = Lm.abs() < 1e-9
+    Lm_safe = torch.where(exp_mask, torch.ones_like(Lm), Lm)
     p_out = torch.where(
         exp_mask,
         Pb * torch.exp(-W.g0 * dz * 1000.0 / (W.R_air * Tb)),
-        Pb * (T / Tb).pow(-W.g0 / (W.R_air * Lm)),
+        Pb * (T / Tb).pow(-W.g0 / (W.R_air * Lm_safe)),
     )
     T = T.clamp_min(1.0)
     rho = p_out / (W.R_air * T)
@@ -273,7 +273,12 @@ def ignition_ramp_tick(
         ramp: (N,) [0,1] smoothstep
     """
     ep = p.engine
-    ign_timer_new = ign_timer + dt * eng_on_cmd.to(ign_timer.dtype)
+    ign_base = torch.where(eng_on_cmd & (ign_timer < 0.0), torch.zeros_like(ign_timer), ign_timer)
+    ign_timer_new = torch.where(
+        eng_on_cmd,
+        ign_base + dt,
+        torch.full_like(ign_timer, -1.0),
+    )
     # ramp = 0 until T0, smoothstep 0→1 from T0→T1
     x = ((ign_timer_new - ep.ENG_IGN_T0) / (ep.ENG_IGN_T1 - ep.ENG_IGN_T0)).clamp(0.0, 1.0)
     ramp = x * x * (3.0 - 2.0 * x)
@@ -449,10 +454,12 @@ def aero_body_torch(
 
     # Pitch/yaw aerodynamic damping (Cmq-style strip theory — integrated crossflow)
     # τ_damp = -0.5·ρ·V·Cdc·D · J · ω_perp, J = ∫(z-z_com)² dz from 0→L
+    # qbar / V = 0.5·ρ·V
     L = V.VEH_LEN
     zc = com_body_z
     J = L**3 / 3.0 - zc * L**2 + zc**2 * L
-    Cdamp_prefactor = 0.5 * qbar * A.BODY_CMQ_CDC * V.VEH_DIA * J
+    half_rho_v = (qbar / speed.clamp_min(1e-9)) * speed_nonzero.to(qbar.dtype)
+    Cdamp_prefactor = half_rho_v * A.BODY_CMQ_CDC * V.VEH_DIA * J
 
     return Fb, Tb, Cdamp_prefactor
 
@@ -519,15 +526,14 @@ def grid_fins_torch(
     rm_rel_com = rm.unsqueeze(0).expand(N, -1, -1).clone()
     rm_rel_com[:, :, 2] -= com_body[:, None]
 
-    # Local flow at each mount: v_origin + ω × r_mount (source dynamics.c:206-207)
+    # Local flow at each mount: v_com + ω × r_rel_com
     v_fin = v_rel_body[:, None, :] + torch.linalg.cross(
-        omega_body[:, None, :], rm.unsqueeze(0)
+        omega_body[:, None, :], rm_rel_com
     )  # (N, 4, 3)
 
     vsp = v_fin.norm(dim=-1)  # (N, 4)
     qbi = (
-        0.5
-        * qbar[:, None]
+        qbar[:, None]
         * (
             vsp
             / torch.maximum(
@@ -600,7 +606,7 @@ def rcs_torque_from_cmd(
     engine_on = torch.as_tensor(eng_on, device=tau.device).reshape(-1).to(torch.bool)
     tau = torch.where(
         engine_on[:, None],
-        torch.stack((tau[:, 0], torch.zeros_like(tau[:, 1]), torch.zeros_like(tau[:, 2])), -1),
+        torch.stack((torch.zeros_like(tau[:, 0]), torch.zeros_like(tau[:, 1]), tau[:, 2]), -1),
         tau,
     )
     mass_flow = torch.zeros_like(tau[..., 0])
@@ -1122,6 +1128,9 @@ def rk4_step(
         )
         return ydot
 
+    ignition_timer = torch.where(
+        eng_on & (ignition_timer < 0.0), torch.zeros_like(ignition_timer), ignition_timer
+    )
     k1 = deriv(pack(), eng_on)
     # midpoint updates via Euler half-step
     y2 = pack() + 0.5 * dt * k1
@@ -1165,4 +1174,5 @@ def rk4_step(
     pos, quat, vel, ang, m_lox, m_rp1, throttle_act, ignition_timer, g0_act, g1_act, gr0, gr1 = (
         unpack(y_new)
     )
+    ignition_timer = torch.where(eng_on, ignition_timer, torch.full_like(ignition_timer, -1.0))
     return pos, quat, vel, ang, m_lox, m_rp1, throttle_act, ignition_timer, g0_act, g1_act, gr0, gr1

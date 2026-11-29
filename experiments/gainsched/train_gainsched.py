@@ -67,7 +67,7 @@ RECIPES = {
     "quadx": dict(
         algo="ppo",
         updates=1000,
-        env_kwargs=dict(_WIND),
+        env_kwargs=dict(_WIND, aero="realistic"),
         ppo=dict(
             lr_schedule="fixed",
             learning_rate=3e-4,
@@ -77,10 +77,10 @@ RECIPES = {
             num_learning_epochs=5,
         ),
     ),
-    # train_quadx_track.py: same recipe, 20_000 env steps / 100 = 200 updates
+    # train_quadx_track.py: same recipe, 500 updates
     "quadx_track": dict(
         algo="ppo",
-        updates=200,
+        updates=500,
         ppo=dict(
             lr_schedule="fixed",
             learning_rate=3e-4,
@@ -94,7 +94,7 @@ RECIPES = {
     "fixedwing": dict(
         algo="ppo",
         updates=1000,
-        env_kwargs=dict(_WIND),
+        env_kwargs=dict(_WIND, aero="realistic"),
         ppo=dict(
             lr_schedule="fixed",
             learning_rate=3e-4,
@@ -104,15 +104,16 @@ RECIPES = {
             value_loss_coef=0.5,
         ),
     ),
-    # train_rocket.py: PPO, 2000 updates, gamma 0.995, lr 3e-4, nsp 64
+    # train_rocket.py: PPO, 2000 updates, gamma 0.995, lr 3e-4, nsp 100
     "rocket": dict(
         algo="ppo",
         updates=2000,
         env_kwargs=dict(
-            steady_wind=None, dryden=0.0, severity="moderate", benchmark_version="v2"
+            steady_wind=None, dryden=0.0, severity="moderate", benchmark_version="v2",
+            aero="realistic",
         ),
         ppo=dict(
-            num_steps_per_env=64,
+            num_steps_per_env=100,
             lr_schedule="fixed",
             learning_rate=3e-4,
             gamma=0.995,
@@ -128,8 +129,8 @@ RECIPES = {
     # 10 epochs; zero-init head; terminal_gauss reward variant
     "missile": dict(
         algo="ppo",
-        updates=1000,
-        env_kwargs={"reward_variant": "terminal_gauss"},
+        updates=1500,
+        env_kwargs={"reward_variant": "terminal_gauss", "aero": "realistic"},
         zero_init_entry="environments.missile.train_missile",
         ppo=dict(
             lr_schedule="fixed",
@@ -145,11 +146,11 @@ RECIPES = {
             desired_kl=0.01,
         ),
     ),
-    # train_quadplane.py: same recipe as train_fixedwing.py
+    # train_quadplane.py: same recipe as train_fixedwing.py, 500 updates
     "quadplane": dict(
         algo="ppo",
-        updates=1000,
-        env_kwargs=dict(_WIND),
+        updates=500,
+        env_kwargs=dict(_WIND, aero="realistic"),
         ppo=dict(
             lr_schedule="fixed",
             learning_rate=3e-4,
@@ -160,10 +161,10 @@ RECIPES = {
         ),
     ),
     # train_satellite.py: gamma .999, nsp 150, mb 5, 40 epochs, entropy 0,
-    # init_std 1.0, fixed lr 3e-4
+    # init_std 1.0, fixed lr 3e-4, 500 updates
     "satellite": dict(
         algo="ppo",
-        updates=1000,
+        updates=500,
         ppo=dict(
             lr_schedule="fixed",
             learning_rate=3e-4,
@@ -177,10 +178,10 @@ RECIPES = {
         ),
     ),
     # train_transfer.py: gamma .9999, lr 2.5e-4, lam .99, entropy 4.75e-8,
-    # 30 epochs, clip .3, vf 0.5
+    # 30 epochs, clip .3, vf 0.5, 500 updates
     "transfer": dict(
         algo="ppo",
-        updates=1000,
+        updates=500,
         ppo=dict(
             gamma=0.9999,
             lr_schedule="fixed",
@@ -192,11 +193,10 @@ RECIPES = {
             value_loss_coef=0.5,
         ),
     ),
-    # train_docking.py: fixed lr 3e-4, entropy .005, gamma .999 (other knobs at
-    # the build_cfg defaults: nsp 32, 4 epochs)
+    # train_docking.py: fixed lr 3e-4, entropy .005, gamma .999, 1500 updates
     "docking": dict(
         algo="ppo",
-        updates=1000,
+        updates=1500,
         ppo=dict(
             lr_schedule="fixed",
             learning_rate=3e-4,
@@ -205,14 +205,10 @@ RECIPES = {
         ),
     ),
     # train_rendezvous.py: nsp 250, gamma .999, mb 1, entropy 0, sigma pinned
-    # 0.2 with lr = 1.5e-3 * sigma (= 3e-4), 1500 updates, eased training spawn
+    # 0.2 with lr = 1.5e-3 * sigma (= 3e-4), 2000 updates on formal SpaceRendezvousEnv
     "rendezvous": dict(
         algo="ppo",
-        updates=1500,
-        train_env_entry=(
-            "environments.satellite.rendezvous_docking.train_rendezvous",
-            "_EasedSpawnEnv",
-        ),
+        updates=2000,
         ppo=dict(
             num_steps_per_env=250,
             gamma=0.999,

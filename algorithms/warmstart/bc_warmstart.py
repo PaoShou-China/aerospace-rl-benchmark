@@ -333,6 +333,11 @@ def bc_recipe_fingerprint(task, bc_cfg):
         'batch_size': bc_cfg.get('batch_size'),
         'lr': bc_cfg.get('lr'),
         'fit_critic': bool(bc_cfg.get('fit_critic', True)),
+        'gamma': bc_cfg.get('gamma'),
+        'normalizer_mode': bc_cfg.get('normalizer_mode'),
+        'freeze_normalizer': bool(bc_cfg.get('freeze_normalizer', False)),
+        'sample_weighting': bc_cfg.get('sample_weighting'),
+        'dataset': bc_cfg.get('dataset'),
         'bc_val_fraction': float(bc_cfg.get('bc_val_fraction') or 0.0),
         'delta_action_scale': bc_cfg.get('delta_action_scale'),
     }
@@ -439,8 +444,8 @@ def collect_expert(env, steps=None, *, performance=False):
             env.reset_idx(torch.ones(N, dtype=torch.bool, device=env.device))
             ctrl.reset_idx(torch.ones(N, dtype=torch.bool, device=env.device))
             rew = torch.zeros(N, device=env.device)
-            term = torch.ones(N, dtype=torch.bool, device=env.device)
-            trunc = torch.zeros(N, dtype=torch.bool, device=env.device)
+            term = torch.zeros(N, dtype=torch.bool, device=env.device)
+            trunc = torch.ones(N, dtype=torch.bool, device=env.device)
         if completed is not None:
             succ = completed > succ_prev
             succ_prev = completed.clone()
@@ -551,10 +556,10 @@ def returns_to_go_flat(rews, dones, terminated, episode_id, gamma):
     s = 0
     for c in counts:
         e = s + int(c)
-        r = rews[s:e].to(torch.float32)
-        disc = gamma ** torch.arange(e - s, dtype=torch.float32, device=rews.device)
+        r = rews[s:e].to(torch.float64)
+        disc = float(gamma) ** torch.arange(e - s, dtype=torch.float64, device=rews.device)
         suffix = torch.flip(torch.cumsum(torch.flip(r * disc, [0]), 0), [0])
-        out[s:e] = (suffix / disc.clamp_min(1e-30)).to(rews.dtype)
+        out[s:e] = (suffix / disc.clamp_min(1e-300)).to(rews.dtype)
         # With success folded into ``terminated``, a complete episode ending in
         # a true terminal has every target valid; a timeout tail is invalid
         # from the start (returns_to_go propagates that backward).

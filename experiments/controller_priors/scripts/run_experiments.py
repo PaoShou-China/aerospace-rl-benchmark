@@ -292,6 +292,11 @@ def run_scans(args):
     tag = args.tag or "scan_v1"
     summary = []
     for cond, methods in SCAN_RUNS.items():
+        try:
+            conditions.resolve(task, cond)
+        except KeyError:
+            print(f"[scans] skip unsupported condition {cond!r} for task {task!r}", flush=True)
+            continue
         for seed in seeds:
             for method in methods:
                 for cmd in _train_sequence(

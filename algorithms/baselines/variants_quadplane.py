@@ -358,9 +358,9 @@ class QuadplaneL1WingBaseline(Baseline):
         )
         # 出界护盾：接近边界且向外飞时压坡度回中
         pn = p.norm(dim=-1)
-        v_toward = -(p * v_w).sum(-1) / pn.clamp_min(1e-6)
+        v_outward = (p * v_w).sum(-1) / pn.clamp_min(1e-6)
         w_shield = torch.sigmoid((pn - self.PN_SHIELD) / 4.0) * torch.sigmoid(
-            (v_toward - 0.5) / 1.0
+            (v_outward - 0.5) / 1.0
         )
         eta_home = _wrap(torch.atan2(-p[:, 1], -p[:, 0]) - course)
         bank_cmd = ((1.0 - w_shield) * bank_l1 + w_shield * (-self.K_SHIELD * eta_home)).clamp(

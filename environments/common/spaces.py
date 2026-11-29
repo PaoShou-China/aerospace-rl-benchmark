@@ -60,23 +60,24 @@ class Box:
         return self._dtype
 
     def sample(self, batch_shape=(), generator=None):
-        """Uniform sample in ``[low, high]``; infinite bounds sample N(0,1)."""
+        """Uniform sample in ``[low, high]``; unbounded dims sample normal/half-normal."""
         n = self._shape[0]
         shape = tuple(batch_shape) + (n,)
         lo = self.low
         hi = self.high
-        finite = torch.isfinite(lo) & torch.isfinite(hi)
-        out = torch.empty(shape, dtype=self._dtype, device=self.device)
-        if bool(finite.all()):
+        lo_fin = torch.isfinite(lo)
+        hi_fin = torch.isfinite(hi)
+        both_fin = lo_fin & hi_fin
+        if bool(both_fin.all()):
             u = torch.rand(shape, dtype=self._dtype, device=self.device, generator=generator)
-            out = lo + u * (hi - lo)
-        elif bool(finite.any()):
-            u = torch.rand(shape, dtype=self._dtype, device=self.device, generator=generator)
-            uniform = lo + u * (hi - lo)
-            normal = torch.randn(shape, dtype=self._dtype, device=self.device, generator=generator)
-            out = torch.where(finite, uniform, normal)
-        else:
-            out = torch.randn(shape, dtype=self._dtype, device=self.device, generator=generator)
+            return lo + u * (hi - lo)
+        u = torch.rand(shape, dtype=self._dtype, device=self.device, generator=generator)
+        normal = torch.randn(shape, dtype=self._dtype, device=self.device, generator=generator)
+        uniform = lo + u * (hi - lo)
+        out = normal
+        out = torch.where(lo_fin & ~hi_fin, lo + normal.abs(), out)
+        out = torch.where(~lo_fin & hi_fin, hi - normal.abs(), out)
+        out = torch.where(both_fin, uniform, out)
         return out
 
     def contains(self, x):
@@ -102,6 +103,7 @@ class Box:
             return NotImplemented
         return (
             self._shape == other._shape
-            and torch.equal(self.low, other.low)
-            and torch.equal(self.high, other.high)
+            and self._dtype == other._dtype
+            and torch.equal(self.low, other.low.to(device=self.low.device, dtype=self.low.dtype))
+            and torch.equal(self.high, other.high.to(device=self.high.device, dtype=self.high.dtype))
         )

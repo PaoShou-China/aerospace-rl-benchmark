@@ -1,3 +1,16 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aerospace-rl-benchmark"
+version = "0.1.0"
+description = "GPU-parallel reinforcement learning environments for aerospace control"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+include = ["environments*", "algorithms*"]
+
 [tool.ruff]
 line-length = 100
 extend-exclude = ["environments/common/original_pyflyt"]

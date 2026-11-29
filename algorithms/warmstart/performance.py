@@ -34,6 +34,7 @@ class _BCStep:
         self.model, self.optimizer = model, optimizer
         self.normalize, self.critic, self.weighted = normalize, critic, weighted
         self.step = TensorGraph(self._step, allow_grad=True, guard=self._guard)
+        self._full_batch_size = None
 
     def _guard(self):
         m, norm = self.model, self.model.obs_normalizer
@@ -63,6 +64,13 @@ class _BCStep:
         return loss.detach()
 
     def __call__(self, *inputs):
+        # Run remainder minibatches eagerly so they never invalidate and
+        # recapture the full-batch CUDA graph at the end of every epoch.
+        bs = int(inputs[0].shape[0])
+        if self._full_batch_size is None or bs > self._full_batch_size:
+            self._full_batch_size = bs
+        if bs < self._full_batch_size:
+            return self._step(*inputs)
         # Borrowed until the next minibatch; the caller immediately accumulates
         # it on the current stream before the next replay can overwrite it.
         return self.step(*inputs)

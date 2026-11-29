@@ -87,8 +87,8 @@ class TowerWind:
             self.series = torch.as_tensor(
                 archive["series"][index], device=device, dtype=torch.float32
             )
-            self.grid = torch.as_tensor(archive["grids"][index], device=device)
-            self.anchor = torch.as_tensor(archive["anchor"][index], device=device)
+            self.grid = torch.as_tensor(archive["grids"][index], device=device, dtype=torch.float32)
+            self.anchor = torch.as_tensor(archive["anchor"][index], device=device, dtype=torch.float32)
             self.mast = float(archive["mast"][index])
         self.surface_correction = surface_correction
         self.hz = hz

@@ -347,18 +347,20 @@ class WindDisturbance:
         a[:, 0, 0, 0] = e[:, 0]
         b[:, 0, 0] = 1.0 - e[:, 0]
 
-    def _refresh_filters(self, airspeed, altitude):
+    def _refresh_filters(self, airspeed, altitude, idx=None):
         """Update the stored flight condition and rebuild the discrete filters."""
         if airspeed is not None:
-            self._airspeed.copy_(
-                torch.as_tensor(airspeed, device=self.device, dtype=COMPUTE_DTYPE)
-                .reshape(-1)
-                .clamp_min(1.0)
-            )
+            v = torch.as_tensor(airspeed, device=self.device, dtype=COMPUTE_DTYPE).reshape(-1).clamp_min(1.0)
+            if idx is not None and v.shape[0] != self.num_envs:
+                self._airspeed[idx] = v
+            else:
+                self._airspeed.copy_(v)
         if altitude is not None:
-            self._altitude.copy_(
-                torch.as_tensor(altitude, device=self.device, dtype=COMPUTE_DTYPE).reshape(-1)
-            )
+            h = torch.as_tensor(altitude, device=self.device, dtype=COMPUTE_DTYPE).reshape(-1)
+            if idx is not None and h.shape[0] != self.num_envs:
+                self._altitude[idx] = h
+            else:
+                self._altitude.copy_(h)
         if self.model == "first_order":
             self._build_first_order_tv()
         else:
@@ -444,7 +446,8 @@ class WindDisturbance:
         """
         self._step_count = getattr(self, "_step_count", 0) + 1
         if self.time_varying:
-            self._refresh_filters(airspeed, altitude)
+            idx_refresh = None if env_ids is None else self._index(env_ids)
+            self._refresh_filters(airspeed, altitude, idx=idx_refresh)
         if env_ids is None:
             sel = torch.ones(self.num_envs, dtype=torch.bool, device=self.device)
             g = self._gauss(sel)  # (N, 3)

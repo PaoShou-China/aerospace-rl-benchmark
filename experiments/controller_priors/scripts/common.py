@@ -92,7 +92,7 @@ def load_frozen_bc_policy(checkpoint, env, *, device=None, name=None):
     runner = OnPolicyRunner(
         RslVecEnv(env),
         copy.deepcopy(cfg),
-        log_dir="/tmp/cp_frozen_bc_tb",
+        log_dir=__import__("tempfile").mkdtemp(prefix="cp_frozen_bc_tb_"),
         device=str(target_device),
     )
     runner.load(str(ckpt))

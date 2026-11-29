@@ -121,7 +121,7 @@ def _load_policy(arm, env, cfg, ckpt, device):
     from algorithms.train_utils import RslVecEnv  # noqa: E402
     from rsl_rl.runners import OnPolicyRunner  # noqa: E402
 
-    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir="/tmp/sat_eval_tb", device=str(device))
+    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir=__import__("tempfile").mkdtemp(prefix="sat_eval_tb_"), device=str(device))
     runner.load(str(ckpt))
     return runner.alg.actor.eval()
 

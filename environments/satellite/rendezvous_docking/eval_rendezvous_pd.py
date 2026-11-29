@@ -336,7 +336,7 @@ def _load_rl(out_dir, env):
     from algorithms.train_utils import RslVecEnv  # noqa: E402
     from rsl_rl.runners import OnPolicyRunner  # noqa: E402
 
-    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir="/tmp/eval_tb", device=str(env.device))
+    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir=__import__("tempfile").mkdtemp(prefix="eval_tb_"), device=str(env.device))
     runner.load(str(out_dir / "checkpoint.pt"))
     return runner.alg.actor.eval()
 

@@ -73,11 +73,11 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
 
     Task objective: reach a sequence of 4 waypoints sampled in a 5 m flight dome.
     The agent observes a flat float32 tensor containing body angular velocity (3),
-    quaternion wxyz (4), body-frame velocity (3), world position (3), the last
+    quaternion xyzw (4), body-frame velocity (3), world position (3), the last
     physical action (4), per-rotor throttle (4), and four waypoints expressed
     in body frame (12) plus a 4-waypoint validity mask (4). Actions are 4-D:
     roll, pitch and yaw rate commands in [-pi, pi] rad/s and collective throttle
-    [0, 1], mapped affinely from the raw [-1, 1] policy output. Termination
+    [0, 0.8], mapped affinely from the raw [-1, 1] policy output. Termination
     occurs on ground contact or out-of-bounds (|p| > 5 m); truncation at 800
     policy steps (20 s at 40 Hz) or when all waypoints are reached. The vehicle
     is a 27 g Crazyflie-class quadrotor; plant physics and rate-PID control
@@ -681,14 +681,16 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         self.target_index.masked_fill_(mask, 0)
         self.old_distance.masked_fill_(mask, torch.inf)
         self.new_distance.masked_fill_(mask, torch.inf)
+        if self._wind is not None:
+            self._wind.reset(mask)
+            if self.plant.wind is not None:
+                self.plant.wind.masked_fill_(mask[:, None], 0.0)
         self.plant.warmup(mask, nonempty=nonempty)
         self._observe(mask)
         if self._sensor is not None:
             self._sensor.reset(mask)
         self.episode_length_buf.masked_fill_(mask, 0)
         self.returns.masked_fill_(mask, 0)
-        if self._wind is not None:
-            self._wind.reset(mask)
         self._residual_reset(mask)
 
     def reset(self):

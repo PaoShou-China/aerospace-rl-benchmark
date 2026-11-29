@@ -80,17 +80,17 @@ For every task (uniform across all 10):
   | Task | updates | steps/env | transitions |
   |---|---:|---:|---:|
   | quadx | 1000 | 100 | 102.4 M |
-  | quadx_track | 200 | 100 | 20.5 M |
+  | quadx_track | 500 | 100 | 51.2 M |
   | fixedwing | 1000 | 64 | 65.5 M |
-  | quadplane | 1000 | 64 | 65.5 M |
-  | rocket | 2000 | 64 | 131.1 M |
-  | missile | 1000 | 64 | 65.5 M |
-  | satellite | 1000 | 150 | 153.6 M |
-  | transfer | 1000 | 32 | 32.8 M |
-  | docking | 1000 | 32 | 32.8 M |
-  | rendezvous | 1500 | 250 | 384.0 M |
+  | quadplane | 500 | 64 | 32.8 M |
+  | rocket | 2000 | 100 | 204.8 M |
+  | missile | 1500 | 64 | 98.3 M |
+  | satellite | 500 | 150 | 76.8 M |
+  | transfer | 500 | 32 | 16.4 M |
+  | docking | 1500 | 32 | 49.2 M |
+  | rendezvous | 2000 | 250 | 512.0 M |
 
-  All entries use 1024 parallel replicas and seed 7.
+  All entries use 1024 parallel replicas (default single-run seed 7; multi-seed protocol uses seeds 11, 22, 33, 44, 55).
 - **Convergence thresholds (absolute success, training distribution and
   protocol)**:
 
@@ -110,18 +110,22 @@ For every task (uniform across all 10):
   §5. The "current" numbers above are 2026-10-22 snapshot values, not current
   release artifacts; the nonexistent `pendulum` row has also been removed (this
   repository does not have that task).
-- **Evaluation interval**: during training, `model_*.pt` is saved every 200
-  updates (rsl-rl `save_interval`); after training, exactly one deterministic
-  evaluation is run on the final checkpoint (`eval.py`, restoring `env_kwargs`
-  from the frozen `config.json`). No validation-set model selection during
-  training.
-- **Seeds and intervals**: formal experiments train each task with **3 seeds
-  {7, 13, 21}**; report mean and [min, max] interval, not single-seed results.
-- **Held-out test set**: training/validation use only the seed 7/13/21 IC
-  streams; final generalization evaluation uses `eval.py --seed 101` (an RNG
-  stream never seen in training), run once per task and reported unchanged.
-  Baselines (`baseline_eval.py`) are also evaluated on seed 101 for
-  same-distribution comparability.
+- **Evaluation interval**: periodic `model_*.pt` saving is disabled by default
+  (`save_interval = 10_000_000` in `train_utils.py`); only the final
+  `checkpoint.pt` (plus any explicit `stage_updates` milestones) is kept, and
+  after training exactly one deterministic evaluation is run on the final
+  checkpoint (`eval.py`, restoring `env_kwargs` from the frozen `config.json`).
+  No validation-set model selection during training.
+- **Seeds and intervals**: the current 5-seed protocol (`run_experiment.py`,
+  `run_5seed.py`, `aggregate_5seed.py`) trains each task with **5 seeds
+  {11, 22, 33, 44, 55}** (superseding the earlier 3-seed {7, 13, 21} sweep);
+  report mean, std, and min across seeds, not single-seed results.
+- **Held-out test set**: training/validation use only the training seed IC
+  streams; final generalization evaluation uses **5 held-out eval seeds
+  {1011, 1022, 1033, 1044, 1055}** (`eval.py --seed <eval_seed>`, never seen in
+  training), run once per checkpoint and reported unchanged. Baselines
+  (`baseline_eval.py`) are evaluated on the same held-out seeds with
+  `--domain-randomize on` for matched-condition comparability.
 - **Reporting rules**: success rates must state (1) whether they are
   training-protocol or deterministic-evaluation numbers, (2) the step window
   (rocket's 700-step and 2000-step windows differ enormously; default is 2000

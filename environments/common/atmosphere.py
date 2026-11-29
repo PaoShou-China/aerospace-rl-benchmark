@@ -110,7 +110,7 @@ def lift_slope_factor(mach, cl_alpha_2d=2.0 * math.pi):
     ``2.0 -> 1.0 ->`` the supersonic value.
     """
     m = torch.as_tensor(mach, dtype=COMPUTE_DTYPE).clamp_min(0.0)
-    base = torch.as_tensor(cl_alpha_2d, dtype=COMPUTE_DTYPE).clamp_min(1e-3)
+    base = torch.as_tensor(cl_alpha_2d, dtype=COMPUTE_DTYPE, device=m.device).clamp_min(1e-3)
     pg = (1.0 / torch.sqrt((1.0 - m.square()).clamp_min(1e-4))).clamp_max(2.0)
     transonic = 2.0 - (m - 0.9).clamp(0.0, 0.1) / 0.1  # 2.0 at 0.9 -> 1.0 at 1.0
     supersonic_abs = (4.0 / torch.sqrt((m.square() - 1.0).clamp_min(1e-4))).clamp(0.5, 12.0)

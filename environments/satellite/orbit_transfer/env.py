@@ -337,7 +337,8 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
 
     def _step_core(self, actions):
         """Dynamics, reward and episode bookkeeping of one policy step."""
-        rates = actions.to(COMPUTE_DTYPE).clamp(-self.clip_actions, self.clip_actions)
+        raw = actions.to(COMPUTE_DTYPE)
+        rates = torch.where(torch.isfinite(raw), raw, 0.0).clamp(-self.clip_actions, self.clip_actions)
         self.action.copy_(rates)
         active = ~(self.terminated | self.truncated)
         self._integrate(rates, active)
@@ -403,14 +404,14 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
     def _apply_perturbation(self, name, scale):
         """Scale f_max, isp or mass0; called by the DR helper."""
         nom = self.controller_design[name]
-        if name == "f_max":
-            self.f_max = nom * scale
-        elif name == "isp":
-            self.isp = nom * scale
-        elif name == "mass0":
-            self.mass0 = nom * scale
-        else:
+        if name not in ("f_max", "isp", "mass0"):
             raise KeyError(name)
+        val = nom * scale
+        cur = getattr(self, name)
+        if torch.is_tensor(cur) and torch.is_tensor(val) and cur.shape == val.shape:
+            cur.copy_(val)
+        else:
+            setattr(self, name, val)
 
     def reset_idx(self, envs_idx):
         """Reset selected replicas; envs_idx is a device-resident boolean mask."""

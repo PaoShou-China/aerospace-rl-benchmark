@@ -145,9 +145,10 @@ high-fidelity stack below without touching the frozen URDF/YAML assets:
   contact-constraint solver, so a touching surface exchanges normal, friction
   and restitution impulses instead of only raising a flag. The legacy path
   keeps detection-only contacts for the published benchmark. On the rocket,
-  the pad can now support, tip and frictionally dissipate the booster, and v2
-  success requires 0.5 s of continuous settled pad contact rather than a
-  single touch.
+  the pad can now support, tip and frictionally dissipate the booster:
+  in-episode `complete` requires 0.5 s of continuous settled pad contact
+  (`touch_dwell`), while the formal benchmark `ever_stable_2s` success metric
+  (`LandingMetrics`) requires 2.0 s of continuous settled pad contact.
 - **Turbulence and shear**: exact MIL-F-8785C Dryden filters (first-order
   longitudinal, second-order lateral/vertical), altitude-dependent scale
   lengths, and a power-law mean-wind profile with `alpha=0.14` referenced to

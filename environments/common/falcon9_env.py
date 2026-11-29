@@ -144,7 +144,8 @@ class Falcon9Env:
         # Torsional/rolling friction are enabled so the four footpads dissipate the
         # rocking motion of an off-vertical touchdown (a point contact otherwise has
         # no rolling resistance at all and the body rocks forever).
-        gs.init(backend=gs.gpu if backend == "gpu" else gs.cpu, logging_level="warning")
+        if not getattr(gs, "_initialized", False):
+            gs.init(backend=gs.gpu if backend == "gpu" else gs.cpu, logging_level="warning")
         self.scene = gs.Scene(
             show_viewer=False,
             sim_options=gs.options.SimOptions(dt=self.dt, gravity=(0, 0, -self.g0)),
@@ -238,7 +239,9 @@ class Falcon9Env:
 
         self.vehicle.set_pos(initial_pos)
         self.vehicle.set_quat(initial_quat)
-        self.vehicle.set_dofs_velocity(torch.cat([initial_vel, initial_ang], dim=-1))
+        self.vehicle.set_dofs_velocity(
+            torch.cat([initial_vel, rotate_world_to_body(initial_quat, initial_ang)], dim=-1)
+        )
 
         # Actuator state (allocated on self.device from the start)
         dev = self.device
@@ -297,7 +300,7 @@ class Falcon9Env:
         self.touch_vz_first = torch.zeros(num_envs, device=self.device)
 
         self._last_reward_components: dict = {
-            k: torch.zeros(num_envs)
+            k: torch.zeros(num_envs, device=self.device)
             for k in (
                 "hover",
                 "hold",
@@ -314,11 +317,18 @@ class Falcon9Env:
         # Prime Genesis state with the scenario preset and apply seeded dispersion.
         # Scenario selection / dispersion seed can be overridden at construction.
         # ------------------------------------------------------------------
+        self._bounds_xy = float(self.thr["bounds_xy"])
+        self._bounds_z_high = float(self.thr["bounds_z_high"])
         self.reset_from_scenario(
             scenario_name=self.scenario_name,
             seed=self._scenario_seed,
             run_idx=self._scenario_run_idx,
             dispersion=self._scenario_dispersion,
+            pos=pos,
+            quat=quat,
+            vel=vel,
+            ang=ang,
+            wind_world=wind_world,
         )
 
     # ------------------------------------------------------------------
@@ -494,7 +504,13 @@ class Falcon9Env:
         # ---- Push to Genesis ----
         self.vehicle.set_pos(pos_b, envs_idx=idx)
         self.vehicle.set_quat(q_b, envs_idx=idx)
-        self.vehicle.set_dofs_velocity(torch.cat([vel_b, ang_b], dim=-1), envs_idx=idx)
+        self.vehicle.set_dofs_velocity(
+            torch.cat([vel_b, rotate_world_to_body(q_b, ang_b)], dim=-1), envs_idx=idx
+        )
+        max_xy = float(pos_b[:, :2].norm(dim=-1).max().item()) if pos_b.numel() else 0.0
+        max_z = float(pos_b[:, 2].max().item()) if pos_b.numel() else 0.0
+        self._bounds_xy = max(float(self.thr["bounds_xy"]), 2.0 * max_xy + 200.0)
+        self._bounds_z_high = max(float(self.thr["bounds_z_high"]), 1.5 * max_z + 500.0)
 
         # ---- Engine / actuator reset (mirrors legacy reset defaults) ----
         eng = self.engine
@@ -664,9 +680,7 @@ class Falcon9Env:
         )
 
         # --- 6. Fins / legs deploy logic ---
-        act.fins_deployed = (pos[:, 2] < p.fins.FIN_DEPLOY_H) & (
-            eng.eng_on | (pos[:, 2] < p.legs.LEG_DEPLOY_H)
-        )
+        act.fins_deployed = pos[:, 2] < p.fins.FIN_DEPLOY_H
         act.legs_deployed = pos[:, 2] < p.legs.LEG_DEPLOY_H
 
         # --- 7. Assemble forces/torques (body frame, torques about the CoM) ---
@@ -759,7 +773,14 @@ class Falcon9Env:
         fin_cmd = fin_cmd.to(dev).clamp(-fmax, fmax)
 
         self.engine.throttle_cmd = throttle_cmd.to(dev)
-        self.engine.eng_on = eng_on.to(dev)
+        eng_on_cmd = eng_on.to(dev).to(torch.bool)
+        newly_on = eng_on_cmd & ~self.engine.eng_on
+        can_relight = self.engine.relights_used < self.p.engine.ENG_RELIGHTS_MAX
+        allowed_on = torch.where(newly_on, can_relight, eng_on_cmd)
+        self.engine.relights_used = self.engine.relights_used + (newly_on & can_relight).to(
+            torch.int64
+        )
+        self.engine.eng_on = allowed_on
         # Commanded TVC; the gimbal servo (substep 3) drives g0_act/g1_act toward it
         self.engine.g0_cmd = gimbal_cmd[:, 0].clone()
         self.engine.g1_cmd = gimbal_cmd[:, 1].clone()
@@ -787,7 +808,7 @@ class Falcon9Env:
             # Per-substep contact check (any env, while active)
             contacts = self.vehicle.get_links_net_contact_force()  # (N, N_links, 3)
             fc_norm = contacts.norm(dim=-1).squeeze(-1)  # (N,) after squeeze
-            sub_contact = fc_norm > 1e6  # significant contact
+            sub_contact = fc_norm > 5e4  # significant contact (~20% dry weight)
             # Use PRE-substep velocity (before contact impulse) — AUDIT-5 fix
             vz_now = vel_before
 
@@ -812,8 +833,8 @@ class Falcon9Env:
 
         # --- Termination logic ---
         # Bounds
-        bounds = (pos_e[:, :2].norm(dim=-1) > self.thr["bounds_xy"]) | (
-            pos_e[:, 2] > self.thr["bounds_z_high"]
+        bounds = (pos_e[:, :2].norm(dim=-1) > self._bounds_xy) | (
+            pos_e[:, 2] > self._bounds_z_high
         )  # z high = escaping
         bounds &= active
 
@@ -838,14 +859,15 @@ class Falcon9Env:
             & (_body_tilt_from_quat(quat_e) < self.thr["success_tilt_max"])
         )
 
-        self.complete |= success_pad & active
+        newly_complete = success_pad & active & ~self.complete
+        self.complete |= newly_complete
 
         # Terminated = fatal OR bounds OR below ground
         self.terminated |= (fatal_pad | bounds | below_ground) & active
 
-        # Truncated = max episode length
+        # Truncated = newly completed landing OR max episode length
         active2 = ~(self.terminated | self.truncated)
-        self.truncated |= (self.count >= self.max_steps) & active2
+        self.truncated |= (newly_complete | (self.count >= self.max_steps)) & active2
 
         # --- Reward ---
         r_total, r_comps = falcon9_shaping(
@@ -860,7 +882,7 @@ class Falcon9Env:
             w_body,
             self.contact_pad,
             self.contact_vz_first,
-            success_pad,  # newly complete this step
+            newly_complete,
         )
         self.reward = r_total
         self._last_reward_components = {k: v.detach().clone() for k, v in r_comps.items()}
@@ -898,4 +920,6 @@ class Falcon9Env:
 
     def close(self):
         """Shut down the Genesis scene; no engine resources remain."""
-        pass
+        if getattr(self, "scene", None) is not None and hasattr(self.scene, "destroy"):
+            self.scene.destroy()
+            self.scene = None

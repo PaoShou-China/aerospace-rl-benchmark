@@ -200,7 +200,7 @@ class OriginalTaskBatch:
                 aviary = self.clients[i]
                 for drone in aviary.armed_drones:
                     drone.update_state()
-                drone.update_last(aviary.physics_steps)
+                    drone.update_last(aviary.physics_steps)
                 for contact in aviary.getContactPoints():
                     a, b = contact[1:3]
                     aviary.contact_array[a, b] = aviary.contact_array[b, a] = True

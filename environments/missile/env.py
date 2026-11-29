@@ -279,7 +279,7 @@ class MissileInterceptEnv(BaseEnv, ResidualActionMixin):
     Task objective: bring a tail-controlled missile within KILL_RADIUS (15 m)
     proximity of a kinematic 3-DOF aircraft (straight/weave/barrel maneuver,
     250 m/s around 4 km altitude). The agent observes an unnormalized 34-dim
-    float32 tensor: body angular velocity (3), quaternion wxyz (4), body-
+    float32 tensor: body angular velocity (3), quaternion xyzw (4), body-
     frame velocity (3), world position (3), previous rate commands (3), fin
     actuation (4), ignition/burning flags (2), burn-time-left fraction (1),
     target relative position/velocity in body frame (6), LOS rate (3), closing
@@ -573,7 +573,10 @@ class MissileInterceptEnv(BaseEnv, ResidualActionMixin):
         p_barrel = self.t_center + self.t_radius[:, None] * torch.stack(
             (torch.cos(th), torch.sin(th), torch.zeros_like(th)), -1
         )
-        v_barrel = V_T * torch.stack((-torch.sin(th), torch.cos(th), torch.zeros_like(th)), -1)
+        sign_b = torch.where(self.t_omega_b < 0, -1.0, 1.0)
+        v_barrel = (sign_b * V_T)[:, None] * torch.stack(
+            (-torch.sin(th), torch.cos(th), torch.zeros_like(th)), -1
+        )
         p = torch.where(m0[:, None], p_straight, torch.where(m1[:, None], p_weave, p_barrel))
         v = torch.where(m0[:, None], v_straight, torch.where(m1[:, None], v_weave, v_barrel))
         return p, v
@@ -587,7 +590,8 @@ class MissileInterceptEnv(BaseEnv, ResidualActionMixin):
         )[:, None]
         weave = weave / weave.norm(dim=-1, keepdim=True).clamp_min(1e-6)
         th = self.t_omega_b * t + self.t_phase
-        barrel = torch.stack(
+        sign_b = torch.where(self.t_omega_b < 0, -1.0, 1.0)
+        barrel = sign_b[:, None] * torch.stack(
             (-torch.sin(th), torch.cos(th), torch.zeros_like(th)), -1
         )
         m0 = self.t_type == 0
@@ -831,7 +835,7 @@ class MissileInterceptEnv(BaseEnv, ResidualActionMixin):
         # step (an episode that killed on inner step 1 is still "active" on
         # inner step 2, which used to pay the terminal term twice).
         kpay = kill_ev & active & ~self.complete
-        mpay = miss_ev & active & ~self.miss_flag
+        mpay = miss_ev & active & ~self.miss_flag & ~self.complete & ~kill_ev
         if self.reward_variant == "terminal_gauss":
             # paid once after the inner loop, against the episode's final
             # closest approach (see the block after this loop)
@@ -847,9 +851,14 @@ class MissileInterceptEnv(BaseEnv, ResidualActionMixin):
         comps = (progress, guide, kill_r, miss_r)
         for k, c in zip(self.reward_components, comps):
             self.reward_components[k] += torch.where(active, c, 0.0)
-        self.complete |= kill_ev & active
-        self.miss_flag |= miss_ev & active
-        self.terminated |= (miss_ev | ((p[:, 2] < 0) | (p.norm(dim=-1) > 15000))) & active
+        oob = (p[:, 2] < 0) | (p.norm(dim=-1) > 15000)
+        killed = kill_ev & active
+        missed = miss_ev & active & ~killed
+        self.complete |= killed
+        self.truncated |= killed
+        self.miss_flag |= missed
+        self.out_of_bounds |= oob & active & ~killed
+        self.terminated |= (missed | (oob & active & ~killed))
 
     def _step_end(self):
         """Time limit, terminal reward and episode bookkeeping; returns step outputs."""

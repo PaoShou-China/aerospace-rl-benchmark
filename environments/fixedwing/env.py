@@ -73,7 +73,7 @@ class FixedwingWaypointsEnv(BaseEnv, ResidualActionMixin):
 
     Task objective: reach a sequence of 4 waypoints sampled in a 20-65 m radius
     shell at >= 20 m altitude. The agent observes a flat float32 tensor
-    containing body angular velocity (3), quaternion wxyz (4), body-frame
+    containing body angular velocity (3), quaternion xyzw (4), body-frame
     velocity (3), world position (3), the last physical action (4), plant
     auxiliary (9 surface/throttle dims), four waypoints in body frame (12),
     plus a 4-waypoint validity mask (4). Actions are 4-D policy outputs in
@@ -615,14 +615,16 @@ class FixedwingWaypointsEnv(BaseEnv, ResidualActionMixin):
         self.target_index.masked_fill_(mask, 0)
         self.old_distance.masked_fill_(mask, torch.inf)
         self.new_distance.masked_fill_(mask, torch.inf)
+        if self._wind is not None:
+            self._wind.reset(mask)
+            if self.plant.wind is not None:
+                self.plant.wind.masked_fill_(mask[:, None], 0.0)
         self.plant.warmup(mask, nonempty=nonempty)
         self._observe(mask)
         if self._sensor is not None:
             self._sensor.reset(mask)
         self.episode_length_buf.masked_fill_(mask, 0)
         self.returns.masked_fill_(mask, 0)
-        if self._wind is not None:
-            self._wind.reset(mask)
         self._residual_reset(mask)
 
     def reset(self):

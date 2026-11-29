@@ -209,8 +209,8 @@ m_rp1 = torch.tensor([20000.0])
 M, com, I_tr, I_ax, Idot_tr_coeff, Idot_ax_coeff = mass_props_batch(m_lox, m_rp1, P)
 # Simulate 0.1s of fuel consumption at mdot = 100 kg/s (typical landing burn)
 mdot_t = torch.tensor([100.0])
-mdot_lox = mdot_t / (1 + P.propellant.MIX_RATIO)
-mdot_rp1 = mdot_t - mdot_lox
+mdot_rp1 = mdot_t / (1 + P.propellant.MIX_RATIO)
+mdot_lox = mdot_t - mdot_rp1
 # Compute Idot at this mdot
 Idot_tr = Idot_tr_coeff[0] * (-mdot_lox) + Idot_tr_coeff[1] * (-mdot_rp1)
 Idot_ax = Idot_ax_coeff * (-mdot_t)

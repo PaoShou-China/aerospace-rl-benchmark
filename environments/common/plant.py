@@ -1239,7 +1239,8 @@ class TensorPlant:
         scale = self._inertia_scale[:, ids]
         if include_mass:
             scale = scale * self._inertia_mass_scale[:, ids]
-        return scale * self._inertia_axis_scale[:, ids][..., :, None]
+        s_root = self._inertia_axis_scale[:, ids].sqrt()
+        return scale * (s_root[..., :, None] * s_root[..., None, :])
 
     def _apply_link_inertia(self):
         """Write the nominal link inertias times the active per-link scales."""
@@ -1921,7 +1922,7 @@ class TensorPlant:
                     mass = (
                         self._missile_dry_mass
                         + (self._missile_total_mass - self._missile_dry_mass)
-                        * fuel[:, None]
+                        * self.missile_fuel[:, None]
                     ) * self._mass_scale
                     self.drone.set_links_mass(
                         mass.to(gs.tc_float), links_idx_local=[self._body_link_id]
@@ -2015,7 +2016,13 @@ class TensorPlant:
         # afterwards is too late.  Non-finite components are zeroed and the
         # per-link magnitude is bounded (well above the physical maximum, so
         # nominal flight is untouched) to keep the acceleration finite.
-        self._wrench.mul_(torch.isfinite(self._wrench).all(dim=-1, keepdim=True))
+        self._wrench.copy_(
+            torch.where(
+                torch.isfinite(self._wrench).all(dim=-1, keepdim=True),
+                self._wrench,
+                0.0,
+            )
+        )
         fmag = self.force.norm(dim=-1, keepdim=True).clamp_min(self._force_clamp)
         self.force.mul_(self._force_clamp / fmag)
         tmag = self.torque.norm(dim=-1, keepdim=True).clamp_min(self._force_clamp)
@@ -2166,14 +2173,18 @@ class TensorPlant:
             self.fin_cmd.masked_fill_(mask[:, None], 0)
             if self.missile_fuel is not None:
                 self.missile_fuel.masked_fill_(mask, 1.0)
-                mass = self._missile_total_mass * self._mass_scale
+                mass = (
+                    self._missile_dry_mass
+                    + (self._missile_total_mass - self._missile_dry_mass)
+                    * self.missile_fuel[:, None]
+                ) * self._mass_scale
                 self.drone.set_links_mass(
                     mass.to(gs.tc_float), links_idx_local=[self._body_link_id]
                 )
                 self.drone.set_links_inertia(
                     (
                         self._missile_inertia_nominal
-                        * self._mass_scale[:, :, None, None]
+                        * (mass / self._missile_total_mass)[:, :, None, None]
                         * self._inertia_scales(
                             [self._body_link_id], include_mass=False
                         )

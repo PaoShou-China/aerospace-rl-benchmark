@@ -295,9 +295,9 @@ class FixedwingNLGLBaseline(Baseline):
         # out-of-bounds shield (identical to the L1 default): near the 100 m
         # boundary AND moving outward, override with a bank toward the origin.
         pn = p.norm(dim=-1)
-        v_toward = -(p * v_w).sum(-1) / pn.clamp_min(1e-6)
+        v_outward = (p * v_w).sum(-1) / pn.clamp_min(1e-6)
         w_shield = torch.sigmoid((pn - self.PN_SHIELD) / 4.0) * torch.sigmoid(
-            (v_toward - self.V_SHIELD_MIN) / 1.0
+            (v_outward - self.V_SHIELD_MIN) / 1.0
         )
         if bool(w_shield.any()):
             # safety overrides the climb bank cap: clamp to the pure aero limit

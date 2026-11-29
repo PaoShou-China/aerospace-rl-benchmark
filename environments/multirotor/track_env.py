@@ -133,14 +133,26 @@ def _occluded(p_uav, p_tgt):
     """(n,) bool: any static cylinder intersects the UAV-target line of sight."""
     ux, uy, uz = p_uav.unbind(-1)
     dx, dy, dz = (p_tgt - p_uav).unbind(-1)
-    denom = (dx * dx + dy * dy).clamp_min(1e-9)
+    a = dx * dx + dy * dy
+    a_safe = a.clamp_min(1e-12)
+    vertical = a <= 1e-12
     blocked = torch.zeros_like(ux, dtype=torch.bool)
     for cx, cy, radius, height in OCCLUDERS:
-        t = (((cx - ux) * dx + (cy - uy) * dy) / denom).clamp(0.0, 1.0)
-        qx, qy = ux + t * dx, uy + t * dy
-        dist2 = (qx - cx) ** 2 + (qy - cy) ** 2
-        z_at = uz + t * dz
-        blocked |= (dist2 < radius * radius) & (z_at < height)
+        ox = ux - cx
+        oy = uy - cy
+        b = ox * dx + oy * dy
+        c_val = ox * ox + oy * oy - radius * radius
+        disc = b * b - a * c_val
+        sqrt_disc = torch.sqrt(disc.clamp_min(0.0))
+        t_lo = ((-b - sqrt_disc) / a_safe).clamp(0.0, 1.0)
+        t_hi = ((-b + sqrt_disc) / a_safe).clamp(0.0, 1.0)
+        t_lo = torch.where(vertical, torch.zeros_like(t_lo), t_lo)
+        t_hi = torch.where(vertical, torch.ones_like(t_hi), t_hi)
+        xy_hit = torch.where(vertical, c_val < 0.0, (disc > 0.0) & (t_hi > t_lo))
+        z0 = uz + t_lo * dz
+        z1 = uz + t_hi * dz
+        z_hit = (torch.minimum(z0, z1) < height) & (torch.maximum(z0, z1) > 0.0)
+        blocked |= xy_hit & z_hit
     return blocked
 
 
@@ -575,9 +587,9 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         physical = self._scale_actions(actions)
         self.action.copy_(physical)
         self._active0.copy_(~(self.terminated | self.truncated))
-        self._advance_target(self._active0)
         p0, _, _, _ = self.plant.state()
         self._phi_start.copy_(self._aux_potential(p0))
+        self._advance_target(self._active0)
         self.count += 1
         self._crash.zero_()
 
@@ -607,49 +619,55 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         timeout = (self.count >= self.max_steps) & active
         self.truncated |= timeout
 
-        # perception and the step reward, evaluated on the end-of-step state
-        vis, in_fov, in_range, occ, rel_meas = self._perception(self._active0)
-        self.vis.copy_(torch.where(self._active0, vis, self.vis))
-        self._build_observation(self._active0, rel_meas, vis)
+        # perception and the step reward, evaluated on surviving replicas
+        alive = active
+        vis, in_fov, in_range, occ, rel_meas = self._perception(alive)
+        vis_eff = vis & alive
+        self.vis.copy_(torch.where(self._active0, vis_eff, self.vis))
+        self._build_observation(self._active0, rel_meas, vis_eff)
         p, _, v, _ = self.plant.state()
         ref_err = ((self.target_pos[:, :2] + self.ref_offset) - p[:, :2]).norm(dim=-1)
+        phi_delta = self._aux_potential(p) - self._phi_start
+        # Gate the target-dependent tracking potential by visibility so hidden
+        # target state never leaks through the reward channel.
+        aux_term = torch.where(vis_eff, phi_delta, torch.zeros_like(phi_delta))
         self.reward.copy_(
             torch.where(
                 self._active0,
-                VIS_BONUS * vis.to(COMPUTE_DTYPE)
-                - LOST_PENALTY * (~vis).to(COMPUTE_DTYPE)
-                + (self._aux_potential(p) - self._phi_start)
+                VIS_BONUS * vis_eff.to(COMPUTE_DTYPE)
+                - LOST_PENALTY * (alive & ~vis_eff).to(COMPUTE_DTYPE)
+                + aux_term
                 - ACTION_GAIN * self.action.square().sum(-1)
                 - CRASH_PENALTY * self._crash.to(COMPUTE_DTYPE),
                 torch.zeros_like(self.reward),
             )
         )
 
-        # per-episode metric accumulation
-        self.ep_visible += vis.to(COMPUTE_DTYPE)
-        self.ep_invisible += (self._active0 & ~vis).to(COMPUTE_DTYPE)
+        # per-episode metric accumulation (surviving steps only)
+        self.ep_visible += vis_eff.to(COMPUTE_DTYPE)
+        self.ep_invisible += (alive & ~vis_eff).to(COMPUTE_DTYPE)
         self.ep_dropout.copy_(
             torch.where(
-                self._active0,
-                torch.where(vis, torch.zeros_like(self.ep_dropout), self.ep_dropout + self.dt),
+                alive,
+                torch.where(vis_eff, torch.zeros_like(self.ep_dropout), self.ep_dropout + self.dt),
                 self.ep_dropout,
             )
         )
         self.ep_max_dropout.copy_(
             torch.where(
-                self._active0,
+                alive,
                 torch.maximum(self.ep_max_dropout, self.ep_dropout),
                 self.ep_max_dropout,
             )
         )
-        self.ep_ref_err += torch.where(vis, ref_err, torch.zeros_like(ref_err))
-        self.ep_visible_steps += vis.to(COMPUTE_DTYPE)
+        self.ep_ref_err += torch.where(vis_eff, ref_err, torch.zeros_like(ref_err))
+        self.ep_visible_steps += vis_eff.to(COMPUTE_DTYPE)
         self.ep_path += torch.where(
             self._active0, v.norm(dim=-1) * self.dt, torch.zeros_like(self.ep_path)
         )
-        self.ep_fov_loss += (self._active0 & ~in_fov).to(COMPUTE_DTYPE)
-        self.ep_range_loss += (self._active0 & in_fov & ~in_range).to(COMPUTE_DTYPE)
-        self.ep_occlusion += (self._active0 & in_fov & in_range & occ).to(COMPUTE_DTYPE)
+        self.ep_fov_loss += (alive & ~in_fov).to(COMPUTE_DTYPE)
+        self.ep_range_loss += (alive & in_fov & ~in_range).to(COMPUTE_DTYPE)
+        self.ep_occlusion += (alive & in_fov & in_range & occ).to(COMPUTE_DTYPE)
 
         # success = full visible-time fraction at the natural time limit, no crash
         vis_frac = self.ep_visible / self.count.to(COMPUTE_DTYPE).clamp_min(1)

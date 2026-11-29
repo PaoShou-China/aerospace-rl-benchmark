@@ -490,7 +490,6 @@ class DockingZEMZEVBaseline(Baseline):
             * self.isp
             * self.g0
             / (remaining * self.dt)
-            * self.mass
         ).clamp_min(0.5 * self.f_max)
         f_cmd = a_cmd.norm(dim=-1, keepdim=True) * self.mass
         over = (f_cmd > f_allow) & (self.fuel_est > self.fuel_soft)[:, None]

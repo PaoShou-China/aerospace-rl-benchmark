@@ -110,14 +110,17 @@ def main():
                            controller=controller, deterministic=True,
                            eval_seed=val_seed, max_steps=max_steps,
                            dump_replicas=ev_cfg['dump_replicas'])
+        tkey = TERMINAL_KEY.get(args.task)
+        terr = (roll['physical']['mean_completed'] or {}).get(tkey)
         row = {'checkpoint': str(ckpt), 'name': ckpt.name,
                'success_rate': roll['report']['success_rate'],
                'complete': roll['report']['complete'],
                'episodes_finished': roll['report']['episodes_finished'],
                'mean_episode_return': roll['report']['mean_episode_return'],
-               'terminal_error': (roll['physical']['mean_completed'] or {}).get(
-                   TERMINAL_KEY.get(args.task)),
+               'terminal_error': terr,
                'init_digest': roll['init_digest']}
+        if tkey:
+            row[tkey] = terr
         plt_rows.append(row)
         write_json(sel_dir / f'det_{ckpt.stem}.json',
                    {**row, 'val_seed': val_seed,

@@ -129,8 +129,9 @@ def aggregate():
                             "train_wall_seconds": run_json.get("train_wall_seconds"),
                         }
                     )
-                if srs:
-                    per_seed.append(_mean(srs))
+                valid_srs = [x for x in srs if x is not None]
+                if valid_srs:
+                    per_seed.append(_mean(valid_srs))
                 steps, vals = _success_tag(run_dir)
                 if vals:
                     sample_eff.append(_steps_to_threshold(steps, vals))
@@ -148,11 +149,22 @@ def aggregate():
         broot = troot / "baselines"
         if broot.exists():
             for variant_dir in sorted(broot.iterdir()):
+                if not variant_dir.is_dir():
+                    continue
                 srs = []
                 for es in EVAL_SEEDS:
-                    rep = _load_json(variant_dir / f"seed_{es}" / "baseline.json")
+                    sdir = variant_dir / f"seed_{es}"
+                    rep = _load_json(sdir / "baseline.json")
+                    if rep is None:
+                        rep = _load_json(sdir / f"baseline_{variant_dir.name}.json")
+                    if rep is None and sdir.exists():
+                        cands = sorted(sdir.glob("baseline*.json"))
+                        if cands:
+                            rep = _load_json(cands[0])
                     if rep:
-                        srs.append(_success_rate(rep))
+                        sr = _success_rate(rep)
+                        if sr is not None:
+                            srs.append(sr)
                 if srs:
                     tsum["baselines"][variant_dir.name] = {
                         "success_mean": _mean(srs),
@@ -161,6 +173,7 @@ def aggregate():
                     }
         summary["tasks"][task] = tsum
 
+    OUT_ROOT.mkdir(parents=True, exist_ok=True)
     (OUT_ROOT / "summary.json").write_text(json.dumps(summary, indent=2))
     _write_report(summary)
     print(f"wrote {OUT_ROOT / 'summary.json'} and {OUT_ROOT / 'report.md'}")

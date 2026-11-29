@@ -31,13 +31,13 @@ Action space (8 dims):
          mapping as FixedwingWaypointsEnv (a4=ail diff, a5=htail+vtail,
          a6=dead main wing; index_select / sign applied in plant)
   a7:    forward pusher throttle [0, 1] — directly maps to plant throttle[:, 4]
-Observation: body angular rates, quaternion (w,x,y,z), body-frame linear
+Observation: body angular rates, quaternion (x,y,z,w), body-frame linear
 velocity, world position, last action, plant auxiliary (5 surfaces + 5
 throttles = 10 dims), then 4 waypoints in body frame + 4 validity flags.
 
 Reward: potential-based telescoping (same as quadx / fixedwing):
   Phi = -(distance to current target + remaining path legs)
-  reward = Phi_prev - Phi + 15 * reach_count - 10 * crash
+  reward = Phi - Phi_prev + 15 * reach_count - 10 * crash
 so orbiting nets zero, reaching telescopes +15 and a positive progress
 component, and crashing forfeits all unrealized potential.
 
@@ -84,7 +84,7 @@ class QuadplaneWaypointsEnv(BaseEnv, ResidualActionMixin):
 
     Task objective: reach a sequence of 4 waypoints sampled in a 40-75 m
     radius shell at >= 25 m altitude. The agent observes a flat float32
-    tensor containing body angular velocity (3), quaternion wxyz (4), body-
+    tensor containing body angular velocity (3), quaternion xyzw (4), body-
     frame velocity (3), world position (3), the last physical action (8),
     plant auxiliary (10 surface + throttle dims), four waypoints in body
     frame (12), plus a 4-waypoint validity mask (4). Actions are 8-D: body
@@ -664,14 +664,16 @@ class QuadplaneWaypointsEnv(BaseEnv, ResidualActionMixin):
         self.target_index.masked_fill_(mask, 0)
         self.old_distance.masked_fill_(mask, torch.inf)
         self.new_distance.masked_fill_(mask, torch.inf)
+        if self._wind is not None:
+            self._wind.reset(mask)
+            if self.plant.wind is not None:
+                self.plant.wind.masked_fill_(mask[:, None], 0.0)
         self.plant.warmup(mask, nonempty=nonempty)
         self._observe(mask)
         if self._sensor is not None:
             self._sensor.reset(mask)
         self.episode_length_buf.masked_fill_(mask, 0)
         self.returns.masked_fill_(mask, 0)
-        if self._wind is not None:
-            self._wind.reset(mask)
         self._residual_reset(mask)
 
     def reset(self):

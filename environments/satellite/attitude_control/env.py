@@ -89,8 +89,13 @@ def quat_slerp(q0,q1,t):
     q1=q1*torch.where(d<0,-1.,1.)
     d=(q0*q1).sum(-1,keepdim=True).clamp(-1.,1.)
     ang=torch.acos(d)
-    s=torch.sin(ang).clamp_min(1e-12)
-    return q0*(torch.sin((1-t)*ang)/s)+q1*(torch.sin(t*ang)/s)
+    s=torch.sin(ang)
+    near_zero=s<1e-6
+    s_safe=s.clamp_min(1e-6)
+    slerp=q0*(torch.sin((1-t)*ang)/s_safe)+q1*(torch.sin(t*ang)/s_safe)
+    lerp=q0*(1-t)+q1*t
+    lerp=lerp/lerp.norm(dim=-1,keepdim=True).clamp_min(1e-12)
+    return torch.where(near_zero,lerp,slerp)
 
 
 # Cluster geometries: gimbal axes g (fixed, unit), rows aligned per CMG.
@@ -393,7 +398,7 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         quat_err=self._attitude_error()
         r=self._rotor_axes(self.gimbal)
         gr=torch.linalg.cross(self.gimbal_axes.expand(self.num_envs,-1,-1),r,dim=-1)  # (n,N,3)
-        J=gr.transpose(1,2)/self.rotor_h                       # (n,3,N) unit columns
+        J=gr.transpose(1,2)                                    # (n,3,N) unit columns
         I3=torch.eye(3,device=self.device,dtype=COMPUTE_DTYPE)
         # unit-torque allocation direction v = (J/h)^T ((J/h)(J/h)^T + I)^-1 e_hat:
         # the min-norm gimbal-rate direction that would produce unit torque along the
@@ -454,7 +459,8 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
 
     def _step_core(self, actions):
         """Dynamics, reward and episode bookkeeping of one policy step."""
-        rates=actions.to(COMPUTE_DTYPE).clamp(-self.clip_actions,self.clip_actions)*self.action_scale
+        raw=actions.to(COMPUTE_DTYPE)
+        rates=torch.where(torch.isfinite(raw),raw,0.0).clamp(-self.clip_actions,self.clip_actions)*self.action_scale
         self.action.copy_(rates)
         active=~(self.terminated|self.truncated)
         self._integrate(rates,active)
@@ -522,11 +528,19 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         if name == "inertia":
             # scale can be float or (num_envs,); broadcast to (num_envs, 3)
             if isinstance(scale, (int, float)):
-                self.inertia = nom * scale
+                val = nom * scale
             else:
-                self.inertia = nom[None, :] * scale.to(self.device)[:, None]
+                val = nom[None, :] * scale.to(self.device)[:, None]
+            if torch.is_tensor(self.inertia) and self.inertia.shape == val.shape:
+                self.inertia.copy_(val)
+            else:
+                self.inertia = val
         elif name == "rotor_h_dyn":
-            self.rotor_h_dyn = nom * scale
+            val = nom * scale
+            if torch.is_tensor(self.rotor_h_dyn) and torch.is_tensor(val) and self.rotor_h_dyn.shape == val.shape:
+                self.rotor_h_dyn.copy_(val)
+            else:
+                self.rotor_h_dyn = val
         else:
             raise KeyError(name)
 

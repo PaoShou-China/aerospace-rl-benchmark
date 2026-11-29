@@ -105,6 +105,7 @@ class GenesisBulletClient:
         self._gravity = (0, 0, -9.81)
         self._contacts = []
         self._client = 0
+        self._env_idx = 0
         self._temp = tempfile.TemporaryDirectory(prefix="pyflyt-genesis-")
 
     def resetSimulation(self):
@@ -443,7 +444,7 @@ class GenesisBulletClient:
         self._scene.step()
         for b in self._bodies:
             b["force"].zero_()
-        b["torque"].zero_()
+            b["torque"].zero_()
         self._contacts = []
         for i, b in enumerate(self._bodies):
             if b["fixed"]:

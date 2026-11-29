@@ -160,7 +160,7 @@ def _load_actor(env, checkpoint):
     if isinstance(init_std, list):
         cfg["actor"]["distribution_cfg"]["init_std"] = torch.tensor(init_std)
     runner = OnPolicyRunner(
-        RslVecEnv(env), copy.deepcopy(cfg), log_dir="/tmp/cp_eval_tb", device=str(env.device)
+        RslVecEnv(env), copy.deepcopy(cfg), log_dir=__import__("tempfile").mkdtemp(prefix="cp_eval_tb_"), device=str(env.device)
     )
     runner.load(str(checkpoint))
     actor = runner.alg.actor.eval()
@@ -212,7 +212,10 @@ def _rollout(
             if not deterministic and mean is not None:
                 if method in ("residual_ppo", "frozen_bc_residual_ppo"):
                     lim = env.residual_limit.to(action.dtype)
-                    delta = lim * (torch.tanh(action) - torch.tanh(mean))
+                    if getattr(env, "residual_squash", "tanh") == "identity":
+                        delta = lim * (action - mean)
+                    else:
+                        delta = lim * (torch.tanh(action) - torch.tanh(mean))
                 else:
                     delta = action - mean
                 perturb_sq += (delta**2).sum().to(torch.float64)

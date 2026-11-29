@@ -50,7 +50,12 @@ class InferencePolicy:
         current = torch.cuda.current_stream(self.device)
         if self._last_stream is not None and current != self._last_stream:
             current.wait_stream(self._last_stream)
-        signature = (tuple(features.shape), features.dtype, features.device)
+        signature = (
+            tuple(features.shape),
+            features.dtype,
+            features.device,
+            torch.is_inference_mode_enabled(),
+        )
         if signature != self._signature and self._last_stream is not None:
             # A shape change retires the preceding graph's borrowed buffers.
             self._last_stream.synchronize()

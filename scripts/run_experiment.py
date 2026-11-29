@@ -279,16 +279,21 @@ def _baseline_one(job):
     task, variant, eval_seed = job
     name = variant or "default"
     out = OUT_ROOT / task / "baselines" / name / f"seed_{eval_seed}"
-    if (out / "baseline.json").exists():
+    expected = out / (f"baseline_{variant}.json" if variant else "baseline.json")
+    if expected.exists() or (out / "baseline.json").exists():
         return
     out.mkdir(parents=True, exist_ok=True)
-    # 基线使用与训练相同的环境配置（从 ppo_scratch/seed_11 复制 config.json）
+    # 基线使用与训练相同的环境配置（优先 ppo_scratch/seed_11，回退到任意已有训练 config.json）
     src = OUT_ROOT / task / "ppo_scratch" / "seed_11" / "config.json"
+    if not src.exists():
+        cands = sorted((OUT_ROOT / task).glob("*/*/config.json"))
+        src = cands[0] if cands else src
     if src.exists() and not (out / "config.json").exists():
         shutil.copy(src, out / "config.json")
     cmd = [
         sys.executable, str(_ROOT / "scripts" / "baseline_eval.py"),
         task, "--out", str(out), "--seed", str(eval_seed),
+        "--domain-randomize", "on",
     ]
     if variant:
         cmd += ["--baseline", variant]

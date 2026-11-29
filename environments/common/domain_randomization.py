@@ -185,7 +185,7 @@ def apply_staged_domain_randomization(env, mask=None):
         applied = {}
         env._dr_scales = applied
     for name, s in env._dr_staged.items():
-        base = env._static_scales.get(name, 1.0)
+        base = getattr(env, "_static_scales", {}).get(name, 1.0)
         new = s * base
         keep = applied.get(name)
         if sel is not None:

@@ -214,9 +214,9 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
 
     Task objective: land a six-spherical-pad booster on the ground pad with
     |v| < 0.02 m/s, |omega| < 0.02 rad/s and tilt < 0.1 rad. The agent
-    observes a float32 tensor of body angular velocity (3), quaternion wxyz
+    observes a float32 tensor of body angular velocity (3), quaternion xyzw
     (4), body-frame velocity (3), world position (3), last physical action
-    (7), per-rotor throttle and auxiliary signals (10), plus a 1-dim pad
+    (7), auxiliary signals (9), plus a 1-dim pad
     contact flag (total 30). Actions are 7-D: finlet x/y/yaw demands [-1, 1],
     ignition [0, 1], throttle [0, 1], and TVC gimbals (2, [-1, 1]); the plant
     mixes them onto four grid-fin servos. Termination: fatal on any non-pad
@@ -649,7 +649,6 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
             self.plant.wind.copy_(
                 self._wind.step(altitude=_p0[:, 2], airspeed=_v0.norm(dim=-1))
             )
-        self.touch_flag.fill_(False)
         self.count += 1
         # policy-step snapshots for the per-policy-step reward deltas
         p_start, q_start, v_start, w_start = self.plant.state()
@@ -673,6 +672,9 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self.plant.controller(self.action, active)
         for _ in range(self.plant.physics_per_control):
             self.plant.physics_step(self.action, active, restore=restore)
+        self.obs_pad.copy_(
+            torch.where(active, self.plant.pad_contact.to(COMPUTE_DTYPE), self.obs_pad)
+        )
         p, rpy, v, wb, vb = self._observe(active)
         # Upstream compute_base_term_trunc_reward: any contact other than
         # (rocket, pad) is a fatal collision, as is dropping below ground.
@@ -719,9 +721,6 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self._contact_any |= touch
         self.complete |= complete & active
         self.fatal_collision |= fatal & active
-        self.obs_pad.copy_(
-            torch.where(active, self.plant.pad_contact.to(COMPUTE_DTYPE), self.obs_pad)
-        )
         term = fatal | bounds
         # success does NOT truncate: the rocket keeps earning the settled
         # contact stream until the time limit below
@@ -995,6 +994,10 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
             self._wind.reset(mask)
             flow = self._wind.sample(spawn[:, 2])
             self.plant.wind.copy_(torch.where(mask[:, None], flow, self.plant.wind))
+        elif self._wind is not None:
+            self._wind.reset(mask)
+            if self.plant.wind is not None:
+                self.plant.wind.masked_fill_(mask[:, None], 0.0)
         if nonempty:
             self.plant.warmup(mask, nonempty=True)
         self._observe(mask)
@@ -1002,8 +1005,6 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
             self._sensor.reset(mask)
         self.episode_length_buf.masked_fill_(mask, 0)
         self.returns.masked_fill_(mask, 0)
-        if self._wind is not None and self.measured_wind is None:
-            self._wind.reset(mask)
         self._residual_reset(mask)
 
     def reset(self):

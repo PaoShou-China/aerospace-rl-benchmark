@@ -97,6 +97,8 @@ class TensorGraph:
         signature = (tuple((tuple(x.shape), x.dtype, x.device) for x in args),
                      torch.is_inference_mode_enabled(), self.guard())
         if signature != self.signature:
+            if self.graph is not None:
+                torch.cuda.current_stream().synchronize()
             self.signature = signature
             self.graph = None
             self.warmups = 0
@@ -561,9 +563,8 @@ class SegmentGraph:
     def _guard(self):
         snap = _snapshot(self.owners)
         return tuple((key, id(v) if torch.is_tensor(v) else v) for key, v in snap.items()
-                     if len(key) == 2 and key[1] not in self._VOLATILE
+                     if len(key) in (2, 3) and key[1] not in self._VOLATILE
                      and key[1] not in self.counters
-                     and not (isinstance(v, int) and not isinstance(v, bool))
                      and not isinstance(v, tuple))
 
     def _install_caches(self, replaced):
@@ -644,6 +645,7 @@ class SegmentGraph:
             # try/except inside ``_step_scene``.  Discard this graph so the
             # next call re-captures eagerly, which lets the plant's NaN
             # recovery sanitize the state before stepping again.
+            torch.cuda.current_stream().synchronize()
             entry["graph"] = None
             entry["warmups"] = 0
             return self.fn(*args)
@@ -695,7 +697,8 @@ class SegmentGraph:
                 and sim._cur_substep_global % _rate_check_errno() == 0):
             solver.check_errno()
         if self.stream is None:
-            self.stream = torch.cuda.Stream()
+            dev = p.device if p is not None else getattr(self.env, "device", None)
+            self.stream = torch.cuda.Stream(device=dev) if dev is not None else torch.cuda.Stream()
         current = torch.cuda.current_stream()
         inputs = self._stage_inputs(entry, args)
         state_in = entry.get("state_in")
@@ -992,6 +995,8 @@ class _PPOUpdate:
         return (tuple(g["lr"] for g in a.optimizer.param_groups), a.clip_param, a.value_loss_coef,
                 a.entropy_coef, a.max_grad_norm, a.use_clipped_value_loss,
                 a.normalize_advantage_per_mini_batch,
+                tuple(p.requires_grad for p in a.actor.parameters()),
+                tuple(p.requires_grad for p in a.critic.parameters()),
                 tuple(id(getattr(model.obs_normalizer, "_std", None)) for model in (a.actor, a.critic)))
 
     def _step(self, obs_tensor, actions, old_log_prob, advantages, old_values, returns):

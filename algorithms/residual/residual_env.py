@@ -276,7 +276,8 @@ class ResidualVecEnv:
         s["nominal_abs_sum_channel"] += nominal.abs().sum(0).to(torch.float32)
         clipped = composed.abs() > (self.action_upper + 1e-6)
         s["composed_clip_envsteps"] += clipped.any(-1).sum().to(torch.float32)
-        at_limit = r_abs > (self.residual_limit.abs().to(r_abs.dtype) - 1e-4)
+        eff_limit = self.residual_limit.abs().to(r_abs.dtype) * float(self.last_authority_scale)
+        at_limit = r_abs > (eff_limit - 1e-4)
         s["residual_clip_envsteps"] += at_limit.any(-1).sum().to(torch.float32)
         # residual opposing the nominal action on at least one channel
         cancelling = (residual * nominal).sum(-1) < 0
@@ -494,7 +495,7 @@ def success_gated_authority_curriculum(
     ``end``.  This is an independent ablation of the authority schedule --
     the reward, success condition and termination are untouched.
     """
-    state = {"fraction": float(start)}
+    state = {"fraction": float(start), "prev_episodes": 0.0, "prev_successes": 0.0}
 
     def hook(runner, env, done, updates):
         res = _find_residual(env)
@@ -503,20 +504,25 @@ def success_gated_authority_curriculum(
         raw = res.env
         episodes = float(raw.completed_episodes.detach().sum())
         successes = float(raw.completed_successes.detach().sum())
-        rate = successes / episodes if episodes > 0 else 0.0
-        gate = rate >= float(success_threshold) and episodes >= int(min_episodes)
+        d_ep = max(0.0, episodes - state["prev_episodes"])
+        d_succ = max(0.0, successes - state["prev_successes"])
+        state["prev_episodes"] = episodes
+        state["prev_successes"] = successes
+        rate = d_succ / d_ep if d_ep > 0 else 0.0
+        gate = rate >= float(success_threshold) and d_ep >= int(min_episodes)
         if gate:
             state["fraction"] = min(float(end), state["fraction"] + float(step))
         res.set_authority_fraction(state["fraction"])
         info = {
             "authority_fraction": state["fraction"],
             "train_success_rate": rate,
-            "train_episodes": episodes,
+            "train_episodes": d_ep,
             "gate_met": bool(gate),
         }
         log(f"[authority] update {done}/{updates}: {info}")
         return info
 
+    hook.initial_fraction = float(start)
     return hook
 
 

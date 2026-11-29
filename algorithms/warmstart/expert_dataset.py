@@ -131,6 +131,8 @@ def collect_expert_dataset(env, *, steps=None, episodes_per_replica=2,
             student = student.to(device=expert.device, dtype=expert.dtype)
             executed = (float(beta) * expert + (1.0 - float(beta)) * student).clamp(
                 -bound, bound)
+            if hasattr(ctrl, 'observe_applied_action'):
+                ctrl.observe_applied_action(executed)
         obss[t], acts[t] = obs['policy'], expert
         term_out, trunc_out = None, None
         obs, rew, term_out, trunc_out, extras = env.step(executed)
@@ -345,7 +347,9 @@ def _compact_data(data):
     out = {}
     for k, v in data.items():
         if k in ('obs', 'act', 'terminal_obs'):
-            out[k] = v.to(torch.float16)
+            # Keep float32 when values exceed safe float16 range (e.g. orbital transfer r ~ 1e7 m)
+            max_abs = float(v.abs().max()) if v.numel() else 0.0
+            out[k] = v.to(torch.float16) if max_abs <= 1e4 else v.to(torch.float32)
         elif k == 'rew':
             out[k] = v.to(torch.float32)
         elif k in ('episode_id', 't_in_episode'):
@@ -479,7 +483,7 @@ def flatten_split(dataset, episodes):
     obs_l, act_l, rew_l = [], [], []
     term_l, trunc_l, succ_l, done_l, cut_l = [], [], [], [], []
     ep_l, rep_l, t_l = [], [], []
-    for ep in episodes:
+    for flat_ep_id, ep in enumerate(episodes):
         i, s, e = ep['replica'], ep['start'], ep['end'] + 1
         obs_l.append(data['obs'][s:e, i])
         act_l.append(data['act'][s:e, i])
@@ -489,7 +493,9 @@ def flatten_split(dataset, episodes):
         succ_l.append(data['success'][s:e, i])
         done_l.append(data['done'][s:e, i])
         cut_l.append(torch.zeros(e - s, device=data['obs'].device, dtype=torch.bool))
-        ep_l.append(torch.full((e - s,), int(ep['episode_id']), device=data['obs'].device,
+        # Assign a globally unique episode_id across replicas so adjacent episodes
+        # from different replicas never merge under torch.unique_consecutive.
+        ep_l.append(torch.full((e - s,), int(flat_ep_id), device=data['obs'].device,
                                dtype=torch.long))
         rep_l.append(torch.full((e - s,), int(i), device=data['obs'].device, dtype=torch.long))
         t_l.append(torch.arange(e - s, device=data['obs'].device, dtype=torch.long))

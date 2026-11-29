@@ -327,7 +327,7 @@ class _CkptPolicy:
                 f"re-train with PPO to visualize {ckpt}"
             )
         runner = OnPolicyRunner(
-            RslVecEnv(env), cfg, log_dir="/tmp/vis_tb", device=str(env.device)
+            RslVecEnv(env), cfg, log_dir=__import__("tempfile").mkdtemp(prefix="vis_tb_"), device=str(env.device)
         )
         runner.load(str(ckpt))
         self._fn = runner.alg.actor.eval()

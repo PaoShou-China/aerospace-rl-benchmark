@@ -65,14 +65,14 @@ def main():
     jobs = [(t, a) for t in sorted(ENV_REGISTRY) for a in ALGOS]
     print(f"[smoke] {len(jobs)} runs, {args.workers} workers, updates={args.updates} envs={args.num_envs}")
 
+    import multiprocessing as mp
+
     results = []
-    with ProcessPoolExecutor(max_workers=args.workers) as ex:
-        futs = {
-            ex.submit(_run_one, t, a, args.updates, args.num_envs, args.out_root): (t, a)
-            for t, a in jobs
-        }
-        for fut in as_completed(futs):
-            task, algo, status, wall = fut.result()
+    ctx = mp.get_context("spawn")
+    with ctx.Pool(processes=args.workers, maxtasksperchild=1) as pool:
+        for task, algo, status, wall in pool.starmap(
+            _run_one, [(t, a, args.updates, args.num_envs, args.out_root) for t, a in jobs]
+        ):
             results.append((task, algo, status, wall))
             print(f"  {task:14s} {algo:10s} {status:30s} {wall:6.1f}s", flush=True)
 

@@ -692,9 +692,7 @@ class LiftingSurfaceBatch:
                 * self.chord[None, :]
                 * (cm + (_AE_ELASTIC_AXIS - 0.25) * cl)
             ).reshape(qa.shape[0], self.n_surfaces, self.strips).sum(2)
-            accel = (
-                moment - self._twist_k * self._twist - self._twist_c * self._twist_rate
-            ) / self._twist_i
+            accel = (moment - self._twist_k * self._twist) / self._twist_i
             # Semi-implicit damping keeps the explicit 240 Hz integration stable.
             rate = ((self._twist_rate + self.dt * accel) / (
                 1.0 + self.dt * self._twist_c / self._twist_i

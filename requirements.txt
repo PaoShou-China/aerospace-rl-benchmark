@@ -29,3 +29,6 @@ imageio-ffmpeg==0.6.0
 
 # Experiment analysis figures (experiments/controller_priors/analysis/plot.py)
 matplotlib==3.10.8
+
+# Test suite
+pytest>=8.0.0

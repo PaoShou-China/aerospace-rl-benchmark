@@ -55,7 +55,11 @@ def verify_missile_assets():
     base = Path(__file__).parent / "original_pyflyt/models/vehicles/missile"
     manifest = json.loads((base / "asset_manifest.json").read_text())
     for name, expected in manifest["files"].items():
-        if hashlib.sha256((base / name).read_bytes()).hexdigest() != expected:
+        raw = (base / name).read_bytes()
+        if (
+            hashlib.sha256(raw).hexdigest() != expected
+            and hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() != expected
+        ):
             raise RuntimeError(f"missile asset changed: {name}")
     return "project missile assets verified by SHA-256"
 
@@ -127,12 +131,20 @@ def contract(vehicle, dt, decimation, mapping="default"):
     }
 
 
+def _sha256_matches(path: Path, expected: str) -> bool:
+    raw = path.read_bytes()
+    return (
+        hashlib.sha256(raw).hexdigest() == expected
+        or hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() == expected
+    )
+
+
 def verify_rocket_v2_assets():
     """Keep the upstream asset intact; verify the separately versioned contact model."""
     base = Path(__file__).parent / "original_pyflyt/models/vehicles/rocket"
     manifest = json.loads((base / "benchmark_v2_manifest.json").read_text())
     for name, expected in manifest["files"].items():
-        if hashlib.sha256((base / name).read_bytes()).hexdigest() != expected:
+        if not _sha256_matches(base / name, expected):
             raise RuntimeError(f"rocket benchmark asset changed: {name}")
     return manifest
 
@@ -142,6 +154,6 @@ def verify_f9_real_assets():
     base = Path(__file__).parent / "original_pyflyt/models/vehicles/rocket"
     manifest = json.loads((base / "f9_real_manifest.json").read_text())
     for name, expected in manifest["files"].items():
-        if hashlib.sha256((base / name).resolve().read_bytes()).hexdigest() != expected:
+        if not _sha256_matches((base / name).resolve(), expected):
             raise RuntimeError(f"F9 real asset changed: {name}")
     return manifest

@@ -69,7 +69,7 @@ class ResidualActionMixin:
             return actions
         with torch.no_grad():
             base = self._residual_ctrl.actions(self.get_observations())
-            return base + actions.to(base.dtype)
+            return base + actions.to(device=base.device, dtype=base.dtype)
 
     def _residual_reset(self, envs_idx):
         """Call at the end of reset_idx(): mirror controller state."""

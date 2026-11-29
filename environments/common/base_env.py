@@ -85,12 +85,20 @@ class BaseEnv:
             )
         # Keep the bootstrap observation on the same sensor pipeline as the
         # policy observation; using the clean internal state here would leak
-        # privileged information under ``aero="realistic"``.
-        source = (
-            self.obs_buf
-            if getattr(self, "_sensor", None) is not None
-            else self._observation
-        )
+        # privileged information under ``aero="realistic"``.  Apply the sensor
+        # only on ``done`` replicas (whose sensor state is reset immediately
+        # afterward in ``reset_idx``) so active replicas are untouched.
+        sensor = getattr(self, "_sensor", None)
+        if sensor is not None:
+            done = getattr(self, "terminated", None)
+            trunc = getattr(self, "truncated", None)
+            if done is not None and trunc is not None:
+                done_mask = done | trunc
+                source = sensor.apply(self._observation, done_mask)
+            else:
+                source = self.obs_buf
+        else:
+            source = self._observation
         self._terminal_obs.copy_(source)
         self.extras["terminal_observations"] = self._terminal_obs_td
 

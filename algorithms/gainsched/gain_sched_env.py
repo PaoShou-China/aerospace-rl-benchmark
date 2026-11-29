@@ -150,9 +150,9 @@ class GainSchedulingVecEnv:
         # precompute log-space bounds for log params (linear bounds stay as-is).
         # clamp_min keeps the (unused) log branch finite for linear params whose
         # lower bound is exactly 0 (e.g. an integral gain), avoiding -inf.
-        self.log_low = torch.log(lows.clamp_min(1e-300))
-        self.log_high = torch.log(highs.clamp_min(1e-300))
-        self.log_nominal = torch.log(nominals.clamp_min(1e-300))
+        self.log_low = torch.log(lows.clamp_min(1e-30))
+        self.log_high = torch.log(highs.clamp_min(1e-30))
+        self.log_nominal = torch.log(nominals.clamp_min(1e-30))
 
         # authority distance from nominal to each bound.  ``gain_scale_frac``
         # is the global default; a TUNABLE_PARAMS entry may override it per

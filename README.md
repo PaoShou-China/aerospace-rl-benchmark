@@ -177,7 +177,7 @@ graph replays (`algorithms/performance.py`):
 
 | Task | Obs. dim. | Act. dim. | Policy rate / step | Success summary |
 |---|---:|---:|---|---|
-| Satellite attitude (CMG) | 26 | 4 | 40 Hz | attitude < 0.05 rad, \|ω\| < 0.02 rad/s |
+| Satellite attitude (CMG) | 27 | 4 | 40 Hz | attitude < 0.05 rad, \|ω\| < 0.02 rad/s |
 | Low-thrust transfer | 8 | 3 | 300 s/step | terminal orbital-element return |
 | Docking | 6 | 3 | 1 s/step | range < 1 m, speed < 0.1 m/s |
 | Rendezvous | 6 | 3 | 1 s/step | range < 10 m, speed < 0.5 m/s, keep-out |

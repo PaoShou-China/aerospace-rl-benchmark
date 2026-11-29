@@ -63,7 +63,10 @@ def plot_learning_curves(stage_summary, out_root):
             continue
         fig, ax = plt.subplots(figsize=(7, 4))
         for method in METHOD_STYLE:
-            mpts = sorted([r for r in pts if r['method'] == method], key=lambda r: r['stage'])
+            mpts = sorted(
+                [r for r in pts if r['method'] == method and isinstance(r['stage'], (int, float))],
+                key=lambda r: r['stage'],
+            )
             if not mpts:
                 continue
             c, mk, label = METHOD_STYLE[method]

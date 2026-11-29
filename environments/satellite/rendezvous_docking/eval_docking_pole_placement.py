@@ -334,7 +334,7 @@ def _load_policy(env, out_dir):
     ckpt = out_dir / "checkpoint.pt"
     assert ckpt.exists(), f"missing {ckpt}"
     torch.manual_seed(SEED)
-    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir="/tmp/eval_tb", device=str(env.device))
+    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir=__import__("tempfile").mkdtemp(prefix="eval_tb_"), device=str(env.device))
     runner.load(str(ckpt))
     return runner.alg.actor.eval()
 

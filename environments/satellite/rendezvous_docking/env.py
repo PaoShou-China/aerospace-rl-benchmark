@@ -74,6 +74,7 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
     reward_mode='dense'       # 'dense' (paper Eq. 4/5) | 'progress' (telescoping potential)
     progress_weight=100.      # progress-mode shaping scale
     viol_penalty=100.         # progress-mode one-time terminal violation cost
+    time_penalty=0.0          # progress-mode per-step hover penalty
     brake_ref=None            # progress-mode reference decel [m/s^2]; resolved in __init__
     # Solid-body geometry for docking / rendezvous. The benchmark's target is a
     # POINT at the origin (success |p| < 1 m), so this models the physical
@@ -291,7 +292,11 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         f_max_t = (self.f_max if torch.is_tensor(self.f_max)
                    else torch.full((), float(self.f_max), device=actions.device,
                                    dtype=COMPUTE_DTYPE))
-        thrust=actions.to(COMPUTE_DTYPE).clamp(-self.clip_actions,self.clip_actions)*f_max_t.view(-1,1)
+        raw = actions.to(COMPUTE_DTYPE)
+        thrust = (
+            torch.where(torch.isfinite(raw), raw, 0.0).clamp(-self.clip_actions, self.clip_actions)
+            * f_max_t.view(-1, 1)
+        )
         self.action.copy_(thrust)
         active=~(self.terminated|self.truncated)
         dist_pre=self.p.norm(dim=-1)
@@ -382,14 +387,14 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
     def _apply_perturbation(self, name, scale):
         """Scale mass, f_max or isp; called by the DR helper."""
         nom = self.controller_design[name]
-        if name == "mass":
-            self.mass = nom * scale
-        elif name == "f_max":
-            self.f_max = nom * scale
-        elif name == "isp":
-            self.isp = nom * scale
-        else:
+        if name not in ("mass", "f_max", "isp"):
             raise KeyError(name)
+        val = nom * scale
+        cur = getattr(self, name)
+        if torch.is_tensor(cur) and torch.is_tensor(val) and cur.shape == val.shape:
+            cur.copy_(val)
+        else:
+            setattr(self, name, val)
 
     def reset_idx(self, envs_idx):
         """Reset selected replicas; envs_idx is a device-resident boolean mask."""
