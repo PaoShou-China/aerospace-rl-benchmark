@@ -4,9 +4,25 @@
 
 <p align="center"><strong>Aerospace control · GPU-parallel simulation · Reinforcement learning</strong></p>
 
-<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="#quick-start">Quick start</a> · <a href="#task-overview">Tasks</a> · <a href="#documentation">Documentation</a> · <a href="#acknowledgments">Acknowledgments</a></p>
+<p align="center">
+  <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><img src="https://img.shields.io/badge/Project%20Page-Live%20Demos%20%26%203D%20Telemetry-00549d?style=flat-square" alt="Project Page"></a>
+  <img src="https://img.shields.io/badge/Tasks-10%20(6%20Atmo%20%2B%204%20Space)-0ea5e9?style=flat-square" alt="10 Tasks">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/PyTorch-2.11%20CUDA-ee4c2c?style=flat-square" alt="PyTorch CUDA">
+  <img src="https://img.shields.io/badge/Genesis-1.4.4%20PBR-10b981?style=flat-square" alt="Genesis 1.4.4">
+</p>
 
-<p align="center"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><strong>Explore the project and task replays ↗</strong></a><br><sub>Cover: brand illustration. Task demonstrations: simulation replays.</sub></p>
+<p align="center">
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#visualization--3d-diagnostics">Visualization</a> ·
+  <a href="#task-overview">Tasks</a> ·
+  <a href="#benchmark-experiment">Benchmark</a> ·
+  <a href="#documentation">Docs</a> ·
+  <a href="#acknowledgments">Acknowledgments</a>
+</p>
+
+<p align="center"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><strong>Explore HD PBR replays &amp; interactive 3D GNC telemetry ↗</strong></a><br><sub>Cover: brand illustration. Task demonstrations: offline PBR simulation replays &amp; interactive telemetry.</sub></p>
 
 ---
 
@@ -31,6 +47,8 @@ python -m pip install -r requirements.txt
 python environments/multirotor/train_quadx.py   # train (parameters live in the file)
 python scripts/eval.py quadx                     # evaluate a checkpoint
 python scripts/baseline_eval.py quadx            # evaluate the classical baseline
+python scripts/visualize.py quadx                # render HD PBR 3D mission replay (MP4)
+python scripts/plot_diagnostics.py quadx --pdf   # export 3D trajectory + GNC plots & HTML
 ```
 
 A CUDA build of PyTorch is required for the six Genesis tasks on the GPU
@@ -40,6 +58,35 @@ Dryden wind interface are in
 [environment-contract.md](docs/environment-contract.md); all training
 entries, run artifacts and the repository tree are in
 [Repository layout](#repository-layout) below.
+
+## Visualization & 3D Diagnostics
+
+The benchmark ships two complementary visualization suites covering all 10 environments:
+
+| Suite | Entry point | Outputs | Highlights |
+|---|---|---|---|
+| **HD PBR Mission Replays** | `scripts/visualize.py` | `results/<task>/vis.mp4` (`1440×810` H.264) | Procedural PBR textures (crinkled gold MLI, solar cell arrays, 3K carbon fiber, brushed alloy), scene-matched directional lighting & Earthshine, depth-tested glowing 3D ribbon trails, Mach-diamond plumes, ACES Filmic grading, compact lower-third HUD |
+| **GNC Telemetry & 3D Dashboards** | `scripts/plot_diagnostics.py` | `diagnostics.png`, `diagnostics.pdf`, `diagnostics.html`, `traj.npz` | Task-tailored 3D flight/orbit/attitude sphere + success-threshold tracking plots + named actuator saturation bands + smoothness ($\|\Delta u\|_2$) + Baseline vs. RL `--compare` mode + dark Mission-Control interactive Plotly dashboard |
+
+<table>
+  <tr>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/rocket.jpg" alt="Rocket-Landing HD PBR Replay"></a><br><sub><b>Rocket-Landing</b> · Sunset PBR lighting, LZ-1 concrete pad &amp; Mach-diamond burn</sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/docking.jpg" alt="Space Docking HD PBR Replay"></a><br><sub><b>Space Docking</b> · Orbital sunlight + Earthshine, solar cell PBR &amp; glowing ribbon trail</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/satellite.jpg" alt="Satellite Attitude HD PBR Replay"></a><br><sub><b>Satellite Attitude (CMG)</b> · Wrinkled gold MLI foil, wireframe target cage &amp; attitude sphere</sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/showcase/diagnostics/"><img src="showcase/diagnostics/rocket/diagnostics.png" alt="Rocket GNC 3D Diagnostics"></a><br><sub><b>3D + GNC Diagnostics</b> · Publication-ready 5-panel figure &amp; <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/showcase/diagnostics/">10-task interactive gallery ↗</a></sub></td>
+  </tr>
+</table>
+
+```bash
+# Render an HD PBR replay (use --ckpt for a trained RL policy)
+python scripts/visualize.py rocket --clip-frames 240 --fps 30
+
+# Generate GNC diagnostic figures & interactive 3D HTML (single task or --all)
+python scripts/plot_diagnostics.py docking --backend cpu --pdf
+python scripts/plot_diagnostics.py quadx --checkpoint results/quadx/checkpoint.pt --compare
+```
 
 ## Benchmark experiment
 
@@ -209,9 +256,9 @@ algorithms/                 # everything that produces actions
 ├── residual/               # residual-RL action wrapper
 └── baselines/              # classical GNC controllers, one per task
 experiments/                # controller-prior studies (BC, residual, gain scheduling)
-scripts/                    # generic train / eval / baseline / sweep / summarize tools
+scripts/                    # train / eval / baseline / HD PBR visualize / 3D GNC plot_diagnostics
 docs/                       # method-level write-ups, protocol
-showcase/                   # replay clips used by the GitHub Pages landing page
+showcase/                   # GitHub Pages HD PBR replay clips & 10-task interactive 3D diagnostics
 tests/                      # unit, env-contract and benchmark tests
 ```
 

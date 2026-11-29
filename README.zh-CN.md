@@ -4,9 +4,25 @@
 
 <p align="center"><strong>航空航天控制 · GPU 并行仿真 · 强化学习</strong></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="#任务概览">任务概览</a> · <a href="#文档">文档</a> · <a href="#致谢">致谢</a></p>
+<p align="center">
+  <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><img src="https://img.shields.io/badge/项目主页-高清回放%20%26%203D%20遥测-00549d?style=flat-square" alt="项目主页"></a>
+  <img src="https://img.shields.io/badge/任务数-10%20(6%20大气%20%2B%204%20航天)-0ea5e9?style=flat-square" alt="10 个任务">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/PyTorch-2.11%20CUDA-ee4c2c?style=flat-square" alt="PyTorch CUDA">
+  <img src="https://img.shields.io/badge/Genesis-1.4.4%20PBR-10b981?style=flat-square" alt="Genesis 1.4.4">
+</p>
 
-<p align="center"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><strong>访问项目主页与任务演示 ↗</strong></a><br><sub>封面为品牌插画；任务演示为实际仿真回放。</sub></p>
+<p align="center">
+  <a href="README.md">English</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#可视化与-3d-诊断">可视化与诊断</a> ·
+  <a href="#任务概览">任务概览</a> ·
+  <a href="#benchmark-实验">基准实验</a> ·
+  <a href="#文档">文档</a> ·
+  <a href="#致谢">致谢</a>
+</p>
+
+<p align="center"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><strong>访问项目主页、高清 PBR 回放与 3D 交互诊断 ↗</strong></a><br><sub>封面为品牌插画；任务演示为离线 PBR 仿真回放与交互式 GNC 遥测。</sub></p>
 
 ---
 
@@ -25,10 +41,41 @@ python -m pip install -r requirements.txt
 python environments/multirotor/train_quadx.py   # 训练（参数写在文件内）
 python scripts/eval.py quadx                     # 评测检查点
 python scripts/baseline_eval.py quadx            # 评测经典基线
+python scripts/visualize.py quadx                # 渲染高清 PBR 3D 回放视频（MP4）
+python scripts/plot_diagnostics.py quadx --pdf   # 生成 3D 轨迹 + GNC 诊断图与交互 HTML
 ```
 
 六个 Genesis 任务在 GPU 后端上需要 CUDA 版 PyTorch；四个张量动力学任务与全部经典基线也可在纯 CPU 版 PyTorch 上运行。精确版本、环境契约与可选的 Dryden 风扰接口见
 [environment-contract.zh-CN.md](docs/environment-contract.zh-CN.md)；完整训练入口、运行产物与目录结构见下方[仓库结构](#仓库结构)一节。
+
+## 可视化与 3D 诊断
+
+仓库内置两套覆盖全部 10 个环境的互补可视化工具链：
+
+| 模块 | 入口脚本 | 输出产物 | 核心特性 |
+|---|---|---|---|
+| **高清 PBR 3D 任务回放** | `scripts/visualize.py` | `results/<task>/vis.mp4`（`1440×810` H.264） | 程序化 PBR 贴图（皱褶金色 MLI 隔热膜、晶硅太阳能帆板、3K 碳纤维、拉丝金属）、按场景定制方向光与地球反照光、基于深度缓冲的平滑发光 3D 轨迹丝带、马赫环尾焰、ACES Filmic 电影调色与紧凑型 SpaceX 风格 HUD |
+| **GNC 遥测与交互式 3D 面板** | `scripts/plot_diagnostics.py` | `diagnostics.png`、`diagnostics.pdf`、`diagnostics.html`、`traj.npz` | 按任务定制的三维飞行/轨道/姿态球视图 + 达标阈值跟踪曲线 + 具名执行器饱和监测 + 控制平滑度（$\|\Delta u\|_2$）+ Baseline vs RL `--compare` 同图对比 + 深色航天监控交互面板 |
+
+<table>
+  <tr>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/rocket.jpg" alt="Rocket-Landing 高清 PBR 回放"></a><br><sub><b>Rocket-Landing</b> · 晚霞 PBR 光照、LZ-1 混凝土着陆坪与马赫环制动羽流</sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/docking.jpg" alt="Space Docking 高清 PBR 回放"></a><br><sub><b>Space Docking</b> · 轨道强太阳光 + 地球反照光、晶硅帆板 PBR 与发光丝带轨迹</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/satellite.jpg" alt="Satellite Attitude 高清 PBR 回放"></a><br><sub><b>Satellite Attitude (CMG)</b> · 金色皱褶 MLI 隔热膜、线框目标姿态笼与 STK 姿态球</sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/showcase/diagnostics/"><img src="showcase/diagnostics/rocket/diagnostics.png" alt="Rocket GNC 3D 诊断图"></a><br><sub><b>3D + GNC 五联诊断图</b> · 论文级矢量图与 <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/showcase/diagnostics/">10 环境交互总览画廊 ↗</a></sub></td>
+  </tr>
+</table>
+
+```bash
+# 渲染高清 PBR 任务回放（加 --ckpt 可回放训练好的 RL 策略）
+python scripts/visualize.py rocket --clip-frames 240 --fps 30
+
+# 生成 GNC 诊断图与交互式 3D HTML（单任务或 --all）
+python scripts/plot_diagnostics.py docking --backend cpu --pdf
+python scripts/plot_diagnostics.py quadx --checkpoint results/quadx/checkpoint.pt --compare
+```
 
 ## Benchmark 实验
 
@@ -132,7 +179,7 @@ python scripts/eval.py rocket --performance --out results/cuda_rocket
 
 | 任务 | 观测维度 | 动作维度 | 策略频率 / 步长 | 成功判据摘要 |
 |---|---:|---:|---|---|
-| Satellite attitude (CMG) | 27 | 4 | 40 Hz | 姿态误差 < 0.05 rad，\|ω\| < 0.02 rad/s |
+| Satellite attitude (CMG) | 26 | 4 | 40 Hz | 姿态误差 < 0.05 rad，\|ω\| < 0.02 rad/s |
 | Low-thrust transfer | 8 | 3 | 300 s/步 | 末端轨道根数回报 |
 | Docking | 6 | 3 | 1 s/步 | 距离 < 1 m，速度 < 0.1 m/s |
 | Rendezvous | 6 | 3 | 1 s/步 | 距离 < 10 m，速度 < 0.5 m/s，遵守禁飞球 |
@@ -162,9 +209,9 @@ algorithms/                 # 动作生成
 ├── residual/               # residual-RL 动作包装
 └── baselines/              # 经典 GNC 控制器，每任务一个
 experiments/                # controller-prior 研究（BC、residual、增益调度）
-scripts/                    # 通用 train / eval / baseline / sweep / summarize 工具
+scripts/                    # train / eval / baseline / 高清 PBR visualize / 3D GNC plot_diagnostics
 docs/                       # 方法级文档、协议
-showcase/                   # GitHub Pages 落地页用的回放视频
+showcase/                   # GitHub Pages 高清 PBR 回放视频与 10 环境交互式 3D 诊断
 tests/                      # 单元、环境契约与基准测试
 ```
 

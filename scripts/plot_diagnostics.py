@@ -1052,36 +1052,57 @@ def write_gallery_index(results_root: Path, summaries: list[dict]) -> Path:
         </div>"""
         )
 
+    n_ok = sum(1 for s in summaries if s.get("outcome") == "SUCCESS")
     html = f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<title>AerospaceRL Benchmark — Diagnostics Gallery</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>AerospaceRL Benchmark — 3D &amp; GNC Diagnostics Gallery</title>
 <style>
-  body {{ margin:0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#0B1120; color:#F8FAFC; }}
-  header {{ padding:28px 40px 18px; border-bottom:1px solid #1E293B; }}
-  header h1 {{ margin:0; font-size:24px; letter-spacing:-0.02em; }}
-  header p {{ margin:6px 0 0; color:#94A3B8; font-size:14px; }}
-  .grid {{ display:grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap:22px; padding:28px 40px 48px; }}
-  .card {{ background:#111827; border:1px solid #1E293B; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; transition:transform .15s ease, border-color .15s ease; }}
-  .card:hover {{ transform:translateY(-2px); border-color:#38BDF8; }}
-  .card-head {{ display:flex; justify-content:space-between; align-items:center; padding:16px 18px 10px; }}
-  .cat {{ font-size:11px; text-transform:uppercase; letter-spacing:0.08em; color:#38BDF8; margin-bottom:2px; }}
-  .card h2 {{ margin:0; font-size:17px; color:#F8FAFC; }}
-  .badge {{ padding:4px 10px; border-radius:999px; font-size:11px; font-weight:700; color:#FFFFFF; }}
-  .card img {{ width:100%; display:block; border-top:1px solid #1E293B; border-bottom:1px solid #1E293B; background:#F8FAFC; }}
-  .kpi {{ padding:10px 18px 0; font-size:13px; color:#CBD5E1; }}
-  .kpi.sub {{ padding-top:4px; color:#94A3B8; font-size:12px; }}
-  .links {{ padding:14px 18px 16px; display:flex; gap:10px; }}
-  .btn {{ text-decoration:none; font-size:12.5px; font-weight:600; padding:7px 12px; border-radius:8px; border:1px solid #334155; color:#E2E8F0; }}
-  .btn.primary {{ background:#0284C7; border-color:#0284C7; color:#FFFFFF; }}
-  .btn:hover {{ opacity:0.9; }}
+  * {{ box-sizing:border-box; }}
+  body {{ margin:0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Microsoft YaHei', sans-serif; background:#0b1120; color:#f8fafc; }}
+  nav.topbar {{ position:sticky; top:0; z-index:40; background:#003f7d; border-bottom:1px solid rgba(103,215,242,.22); padding:0 36px; height:64px; display:flex; align-items:center; justify-content:space-between; gap:16px; }}
+  .brand {{ display:inline-flex; align-items:center; gap:10px; color:#fff; text-decoration:none; font-size:16px; font-weight:600; }}
+  .brand em {{ font-style:normal; color:#c9d8eb; font-weight:400; }}
+  .nav-links {{ display:flex; align-items:center; gap:12px; }}
+  .nav-btn {{ text-decoration:none; color:#e2f1ff; font-size:13px; font-weight:600; padding:7px 13px; border-radius:6px; border:1px solid rgba(238,244,248,.28); transition:all .15s ease; }}
+  .nav-btn:hover {{ background:rgba(255,255,255,.12); border-color:rgba(103,215,242,.65); }}
+  header {{ padding:32px 36px 22px; border-bottom:1px solid #1e293b; background:linear-gradient(180deg,#0f172a 0%,#0b1120 100%); display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:16px; }}
+  header h1 {{ margin:0; font-size:26px; letter-spacing:-0.02em; }}
+  header p {{ margin:8px 0 0; color:#94a3b8; font-size:14.5px; max-width:70ch; }}
+  .pill-ok {{ display:inline-flex; align-items:center; gap:8px; padding:7px 14px; border-radius:999px; background:rgba(16,185,129,.14); border:1px solid rgba(16,185,129,.45); color:#34d399; font-size:13px; font-weight:700; white-space:nowrap; }}
+  .grid {{ display:grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap:24px; padding:28px 36px 56px; max-width:1680px; margin:0 auto; }}
+  .card {{ background:#111827; border:1px solid #1e293b; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; transition:transform .18s ease, border-color .18s ease, box-shadow .18s ease; }}
+  .card:hover {{ transform:translateY(-3px); border-color:#38bdf8; box-shadow:0 14px 32px rgba(0,0,0,.35); }}
+  .card-head {{ display:flex; justify-content:space-between; align-items:center; padding:16px 18px 12px; }}
+  .cat {{ font-size:11px; text-transform:uppercase; letter-spacing:0.08em; color:#38bdf8; margin-bottom:2px; font-weight:600; }}
+  .card h2 {{ margin:0; font-size:18px; color:#f8fafc; }}
+  .badge {{ padding:4px 10px; border-radius:999px; font-size:11px; font-weight:700; color:#ffffff; }}
+  .card img {{ width:100%; display:block; border-top:1px solid #1e293b; border-bottom:1px solid #1e293b; background:#f8fafc; }}
+  .kpi {{ padding:12px 18px 0; font-size:13px; color:#cbd5e1; }}
+  .kpi.sub {{ padding-top:4px; color:#94a3b8; font-size:12px; }}
+  .links {{ padding:14px 18px 18px; display:flex; gap:10px; margin-top:auto; }}
+  .btn {{ text-decoration:none; font-size:12.5px; font-weight:600; padding:8px 13px; border-radius:7px; border:1px solid #334155; color:#e2e8f0; transition:opacity .15s ease; }}
+  .btn.primary {{ background:#00549d; border-color:#0284c7; color:#ffffff; }}
+  .btn:hover {{ opacity:0.88; }}
+  @media (max-width:600px) {{ nav.topbar, header, .grid {{ padding-left:18px; padding-right:18px; }} .grid {{ grid-template-columns:1fr; }} }}
 </style>
 </head>
 <body>
+  <nav class="topbar">
+    <a class="brand" href="../../index.html">AerospaceRL <em>Benchmark · 3D Diagnostics</em></a>
+    <div class="nav-links">
+      <a class="nav-btn" href="../../index.html">← Project Home</a>
+      <a class="nav-btn" href="https://github.com/PaoShou-China/aerospace-rl-benchmark" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </nav>
   <header>
-    <h1>AerospaceRL Benchmark · 10-Environment GNC Diagnostics Gallery</h1>
-    <p>Publication-grade 3D trajectory & GNC telemetry snapshots with interactive Plotly Mission-Control dashboards.</p>
+    <div>
+      <h1>10-Environment 3D &amp; GNC Diagnostics Gallery</h1>
+      <p>Task-tailored 3D flight paths, orbital transfers, and attitude spheres paired with actuator saturation monitors, control smoothness (||Δu||₂), and interactive Plotly Mission-Control dashboards.</p>
+    </div>
+    <span class="pill-ok">● {n_ok}/{len(summaries)} BASELINES VERIFIED</span>
   </header>
   <main class="grid">
     {''.join(cards)}

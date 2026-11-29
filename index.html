@@ -151,6 +151,20 @@
   .btn.ghost{background:transparent;border-color:rgba(238,244,248,.3);color:var(--ink);font-weight:500}
   .btn.ghost:hover{background:rgba(103,215,242,.07);border-color:rgba(103,215,242,.6);box-shadow:none}
   .hero-meta{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);margin:0;letter-spacing:.02em}
+  .hero-stats{
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;
+    max-width:860px;margin:10px auto 0;padding:18px 22px;
+    background:#ffffff;border:1px solid var(--line);border-radius:var(--radius-l);
+    box-shadow:0 6px 20px rgba(0,54,110,.06);
+  }
+  .hero-stat{text-align:center;padding:2px 8px}
+  .hero-stat + .hero-stat{border-left:1px solid var(--line-soft)}
+  .hero-stat strong{display:block;font-size:24px;line-height:1.15;color:var(--cyan-bright);letter-spacing:-.02em}
+  .hero-stat span{display:block;margin-top:4px;font-size:12px;color:var(--ink-3)}
+  @media (max-width:720px){
+    .hero-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px}
+    .hero-stat + .hero-stat{border-left:0}
+  }
   .hero-art{margin:0;position:relative;grid-row:1}.hero-copy{text-align:center;max-width:1000px;margin:0 auto}.hero-copy .lede{margin-left:auto;margin-right:auto}.hero-copy .cta{justify-content:center}
   .hero-art img{width:100%;height:auto;border-radius:4px;border:1px solid #ccd8e7;box-shadow:0 12px 32px rgba(0,54,110,.12)}
   .hero-art figcaption{margin-top:10px;font-size:11px;color:var(--ink-3);text-align:right}
@@ -200,13 +214,21 @@
     box-shadow:none;
     transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease;
   }
-  .task:hover{border-color:#9bb4d2;box-shadow:0 8px 24px rgba(0,54,110,.08)}
-  .media{position:relative;aspect-ratio:16/9;background:#000;overflow:hidden}
+  .task:hover{transform:translateY(-3px);border-color:#8cb0d8;box-shadow:0 12px 28px rgba(0,54,110,.11)}
+  .media{position:relative;aspect-ratio:16/9;background:#050b14;overflow:hidden}
   .poster{
-    position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:#000;
+    position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:#050b14;
     cursor:pointer;color:var(--ink);display:block;
   }
-  .poster img{width:100%;height:100%;object-fit:cover}
+  .poster img{width:100%;height:100%;object-fit:cover;transition:transform .35s ease}
+  .poster:hover img{transform:scale(1.028)}
+  .task-badge{
+    position:absolute;top:12px;left:12px;z-index:2;pointer-events:none;
+    padding:4px 8px;border-radius:4px;background:rgba(4,12,24,.76);
+    border:1px solid rgba(103,215,242,.38);color:#e2f1ff;
+    font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.04em;
+    -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  }
   .poster::after{
     content:"";position:absolute;inset:0;
     background:linear-gradient(180deg,transparent 62%,rgba(2,6,12,.4));
@@ -352,6 +374,11 @@
   tbody tr:last-child td{border-bottom:0}
   th.num,td.num{text-align:right;padding-right:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
   td.num{font-size:15px;font-weight:600;color:var(--cyan-bright)}
+  .rate-cell{display:inline-flex;align-items:center;gap:10px;justify-content:flex-end}
+  .rate-bar{width:64px;height:6px;border-radius:999px;background:#e2eaf4;overflow:hidden;flex:none}
+  .rate-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#00549d,#0ea5e9)}
+  .rate-bar.high i{background:linear-gradient(90deg,#059669,#10b981)}
+  .rate-bar.mid i{background:linear-gradient(90deg,#d97706,#f59e0b)}
   td:first-child{color:var(--ink);white-space:nowrap;font-weight:500}
   td.ctrl{color:var(--ink-2);min-width:230px}
   td.cond{color:var(--ink-3);font-size:12.5px;min-width:260px}
@@ -445,7 +472,12 @@
           <a class="btn ghost" href="#diagnostics" data-i18n="hero.ctaDiag">3D Diagnostics</a>
           <a class="btn ghost" href="https://github.com/PaoShou-China/aerospace-rl-benchmark" target="_blank" rel="noopener" data-i18n="hero.cta2">GitHub repository</a>
         </div>
-        <p class="hero-meta" data-i18n="hero.meta">10 tasks · 6 atmospheric · 4 spacecraft · no Gym wrapper</p>
+        <div class="hero-stats" aria-label="Benchmark highlights">
+          <div class="hero-stat"><strong>10</strong><span data-i18n="hero.s1">Aerospace control tasks</span></div>
+          <div class="hero-stat"><strong>6 + 4</strong><span data-i18n="hero.s2">Atmospheric &amp; orbital</span></div>
+          <div class="hero-stat"><strong>CUDA</strong><span data-i18n="hero.s3">Batched tensor &amp; graphs</span></div>
+          <div class="hero-stat"><strong>3D + GNC</strong><span data-i18n="hero.s4">PBR replays &amp; telemetry</span></div>
+        </div>
       </div>
       <figure class="hero-art">
         <img src="docs/assets/aerospacerl-cover.webp" width="1983" height="793" alt="Brand illustration: AerospaceRL with a booster, UAV, quadrotor and satellite above Earth." data-i18n-alt="hero.artAlt" fetchpriority="high">
@@ -468,7 +500,8 @@
         <article class="task">
           <div class="media">
             <button class="poster" type="button" data-video="showcase/assets/videos/quadx.mp4" data-task="QuadX-Waypoints" aria-label="Play QuadX-Waypoints replay">
-              <img src="showcase/assets/posters/quadx.jpg" alt="QuadX-Waypoints replay frame" data-i18n-alt="alt.quadx" width="640" height="360" loading="lazy" decoding="async">
+              <span class="task-badge">QX-01 · HD PBR</span>
+              <img src="showcase/assets/posters/quadx.jpg" alt="QuadX-Waypoints replay frame" data-i18n-alt="alt.quadx" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -487,7 +520,8 @@
         <article class="task">
           <div class="media">
             <button class="poster" type="button" data-video="showcase/assets/videos/quadx_track.mp4" data-task="QuadX-Track" aria-label="Play QuadX-Track replay">
-              <img src="showcase/assets/posters/quadx_track.jpg" alt="QuadX-Track replay frame" data-i18n-alt="alt.quadx_track" width="640" height="360" loading="lazy" decoding="async">
+              <span class="task-badge">QX-02 · HD PBR</span>
+              <img src="showcase/assets/posters/quadx_track.jpg" alt="QuadX-Track replay frame" data-i18n-alt="alt.quadx_track" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -506,7 +540,8 @@
         <article class="task">
           <div class="media">
             <button class="poster" type="button" data-video="showcase/assets/videos/fixedwing.mp4" data-task="Fixedwing-Waypoints" aria-label="Play Fixedwing-Waypoints replay">
-              <img src="showcase/assets/posters/fixedwing.jpg" alt="Fixedwing-Waypoints replay frame" data-i18n-alt="alt.fixedwing" width="640" height="360" loading="lazy" decoding="async">
+              <span class="task-badge">FW-03 · HD PBR</span>
+              <img src="showcase/assets/posters/fixedwing.jpg" alt="Fixedwing-Waypoints replay frame" data-i18n-alt="alt.fixedwing" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -525,7 +560,8 @@
         <article class="task">
           <div class="media">
             <button class="poster" type="button" data-video="showcase/assets/videos/quadplane.mp4" data-task="Quadplane-VTOL" aria-label="Play Quadplane-VTOL replay">
-              <img src="showcase/assets/posters/quadplane.jpg" alt="Quadplane-VTOL replay frame" data-i18n-alt="alt.quadplane" width="640" height="360" loading="lazy" decoding="async">
+              <span class="task-badge">QP-04 · HD PBR</span>
+              <img src="showcase/assets/posters/quadplane.jpg" alt="Quadplane-VTOL replay frame" data-i18n-alt="alt.quadplane" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -544,7 +580,8 @@
         <article class="task">
           <div class="media">
             <button class="poster" type="button" data-video="showcase/assets/videos/rocket.mp4" data-task="Rocket-Landing" aria-label="Play Rocket-Landing replay">
-              <img src="showcase/assets/posters/rocket.jpg" alt="Rocket-Landing replay frame" data-i18n-alt="alt.rocket" width="640" height="360" loading="lazy" decoding="async">
+              <span class="task-badge">RK-05 · HD PBR</span>
+              <img src="showcase/assets/posters/rocket.jpg" alt="Rocket-Landing replay frame" data-i18n-alt="alt.rocket" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -563,7 +600,8 @@
         <article class="task">
           <div class="media">
             <button class="poster" type="button" data-video="showcase/assets/videos/missile.mp4" data-task="Missile-Intercept" aria-label="Play Missile-Intercept replay">
-              <img src="showcase/assets/posters/missile.jpg" alt="Missile-Intercept replay frame" data-i18n-alt="alt.missile" width="640" height="360" loading="lazy" decoding="async">
+              <span class="task-badge">MI-06 · HD PBR</span>
+              <img src="showcase/assets/posters/missile.jpg" alt="Missile-Intercept replay frame" data-i18n-alt="alt.missile" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -586,7 +624,8 @@
         <article class="task">
           <div class="media">
             <button class="poster" type="button" data-video="showcase/assets/videos/satellite.mp4" data-task="Satellite Attitude" aria-label="Play Satellite Attitude replay">
-              <img src="showcase/assets/posters/satellite.jpg" alt="Satellite attitude replay frame" data-i18n-alt="alt.satellite" width="640" height="360" loading="lazy" decoding="async">
+              <span class="task-badge">SAT-07 · HD PBR</span>
+              <img src="showcase/assets/posters/satellite.jpg" alt="Satellite attitude replay frame" data-i18n-alt="alt.satellite" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -605,7 +644,8 @@
         <article class="task">
           <div class="media">
             <button class="poster" type="button" data-video="showcase/assets/videos/transfer.mp4" data-task="Low-Thrust Transfer" aria-label="Play Low-Thrust Transfer replay">
-              <img src="showcase/assets/posters/transfer.jpg" alt="Low-thrust transfer replay frame" data-i18n-alt="alt.transfer" width="640" height="360" loading="lazy" decoding="async">
+              <span class="task-badge">LTT-08 · HD PBR</span>
+              <img src="showcase/assets/posters/transfer.jpg" alt="Low-thrust transfer replay frame" data-i18n-alt="alt.transfer" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -624,7 +664,8 @@
         <article class="task">
           <div class="media">
             <button class="poster" type="button" data-video="showcase/assets/videos/docking.mp4" data-task="Space Docking" aria-label="Play Space Docking replay">
-              <img src="showcase/assets/posters/docking.jpg" alt="Space docking replay frame" data-i18n-alt="alt.docking" width="640" height="360" loading="lazy" decoding="async">
+              <span class="task-badge">DCK-09 · HD PBR</span>
+              <img src="showcase/assets/posters/docking.jpg" alt="Space docking replay frame" data-i18n-alt="alt.docking" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -643,7 +684,8 @@
         <article class="task">
           <div class="media">
             <button class="poster" type="button" data-video="showcase/assets/videos/rendezvous.mp4" data-task="Space Rendezvous" aria-label="Play Space Rendezvous replay">
-              <img src="showcase/assets/posters/rendezvous.jpg" alt="Space rendezvous replay frame" data-i18n-alt="alt.rendezvous" width="640" height="360" loading="lazy" decoding="async">
+              <span class="task-badge">RDV-10 · HD PBR</span>
+              <img src="showcase/assets/posters/rendezvous.jpg" alt="Space rendezvous replay frame" data-i18n-alt="alt.rendezvous" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -803,16 +845,16 @@
             </tr>
           </thead>
           <tbody>
-            <tr><td>QuadX-Waypoints</td><td class="ctrl" data-i18n="ctrl.quadx">SE(3) geometric control + integral trim</td><td class="num">100%</td><td class="cond" data-i18n="cond.quadx">128 replicas, seed 13 · protocol mean 99.7% · cascade PID arm 100%</td></tr>
-            <tr><td>QuadX-Track</td><td class="ctrl" data-i18n="ctrl.quadx_track">CV Kalman filter + fixed-offset SE(3)</td><td class="num">75.8%</td><td class="cond" data-i18n="cond.quadx_track">128 replicas, seed 13 · visible-time fraction 94.4% · solid occluders</td></tr>
-            <tr><td>Fixedwing-Waypoints</td><td class="ctrl" data-i18n="ctrl.fixedwing">L1 lateral + TECS longitudinal autopilot</td><td class="num">87.5%</td><td class="cond" data-i18n="cond.fixedwing">128 replicas, seed 13 · full 3616-step window</td></tr>
-            <tr><td>Quadplane-VTOL</td><td class="ctrl" data-i18n="ctrl.quadplane">SE(3) + forward pusher</td><td class="num">98.4%</td><td class="cond" data-i18n="cond.quadplane">128 replicas, seed 13 · protocol mean 98.2%</td></tr>
-            <tr><td>Rocket-Landing</td><td class="ctrl" data-i18n="ctrl.rocket">ZEM/PN PDG + virtual pad + pulse servo</td><td class="num">100%</td><td class="cond" data-i18n="cond.rocket">v2 criterion · 40 Hz · settled for 2 s</td></tr>
-            <tr><td>Missile-Intercept</td><td class="ctrl" data-i18n="ctrl.missile">Augmented PN (N = 15) → body-rate commands</td><td class="num">71.1%</td><td class="cond" data-i18n="cond.missile">128 replicas, seed 13 · protocol mean 77.6%</td></tr>
-            <tr><td>Satellite Attitude</td><td class="ctrl" data-i18n="ctrl.satellite">Quaternion PD + Schaub–Junkins damped pseudo-inverse</td><td class="num">100%</td><td class="cond" data-i18n="cond.satellite">128 replicas, seed 13</td></tr>
-            <tr><td>Low-Thrust Transfer</td><td class="ctrl" data-i18n="ctrl.transfer">Gauss one-step greedy tangential guidance</td><td class="num">100%</td><td class="cond" data-i18n="cond.transfer">128 replicas, seed 13 · terminal return 0.769</td></tr>
-            <tr><td>Space Docking</td><td class="ctrl" data-i18n="ctrl.docking">CWH discrete LQR + shield / fuel derating</td><td class="num">100%</td><td class="cond" data-i18n="cond.docking">128 replicas, seed 13 · 288-step window</td></tr>
-            <tr><td>Space Rendezvous</td><td class="ctrl" data-i18n="ctrl.rendezvous">Two-impulse CWH ZEM/PN, recursive re-solve</td><td class="num">100%</td><td class="cond" data-i18n="cond.rendezvous">128 replicas, seed 13 · 608-step window</td></tr>
+            <tr><td>QuadX-Waypoints</td><td class="ctrl" data-i18n="ctrl.quadx">SE(3) geometric control + integral trim</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.quadx">128 replicas, seed 13 · protocol mean 99.7% · cascade PID arm 100%</td></tr>
+            <tr><td>QuadX-Track</td><td class="ctrl" data-i18n="ctrl.quadx_track">CV Kalman filter + fixed-offset SE(3)</td><td class="num"><span class="rate-cell"><span>75.8%</span><span class="rate-bar mid"><i style="width:75.8%"></i></span></span></td><td class="cond" data-i18n="cond.quadx_track">128 replicas, seed 13 · visible-time fraction 94.4% · solid occluders</td></tr>
+            <tr><td>Fixedwing-Waypoints</td><td class="ctrl" data-i18n="ctrl.fixedwing">L1 lateral + TECS longitudinal autopilot</td><td class="num"><span class="rate-cell"><span>87.5%</span><span class="rate-bar"><i style="width:87.5%"></i></span></span></td><td class="cond" data-i18n="cond.fixedwing">128 replicas, seed 13 · full 3616-step window</td></tr>
+            <tr><td>Quadplane-VTOL</td><td class="ctrl" data-i18n="ctrl.quadplane">SE(3) + forward pusher</td><td class="num"><span class="rate-cell"><span>98.4%</span><span class="rate-bar high"><i style="width:98.4%"></i></span></span></td><td class="cond" data-i18n="cond.quadplane">128 replicas, seed 13 · protocol mean 98.2%</td></tr>
+            <tr><td>Rocket-Landing</td><td class="ctrl" data-i18n="ctrl.rocket">ZEM/PN PDG + virtual pad + pulse servo</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.rocket">v2 criterion · 40 Hz · settled for 2 s</td></tr>
+            <tr><td>Missile-Intercept</td><td class="ctrl" data-i18n="ctrl.missile">Augmented PN (N = 15) → body-rate commands</td><td class="num"><span class="rate-cell"><span>71.1%</span><span class="rate-bar mid"><i style="width:71.1%"></i></span></span></td><td class="cond" data-i18n="cond.missile">128 replicas, seed 13 · protocol mean 77.6%</td></tr>
+            <tr><td>Satellite Attitude</td><td class="ctrl" data-i18n="ctrl.satellite">Quaternion PD + Schaub–Junkins damped pseudo-inverse</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.satellite">128 replicas, seed 13</td></tr>
+            <tr><td>Low-Thrust Transfer</td><td class="ctrl" data-i18n="ctrl.transfer">Gauss one-step greedy tangential guidance</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.transfer">128 replicas, seed 13 · terminal return 0.769</td></tr>
+            <tr><td>Space Docking</td><td class="ctrl" data-i18n="ctrl.docking">CWH discrete LQR + shield / fuel derating</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.docking">128 replicas, seed 13 · 288-step window</td></tr>
+            <tr><td>Space Rendezvous</td><td class="ctrl" data-i18n="ctrl.rendezvous">Two-impulse CWH ZEM/PN, recursive re-solve</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.rendezvous">128 replicas, seed 13 · 608-step window</td></tr>
           </tbody>
         </table>
       </div>
@@ -950,6 +992,8 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
       "code.diag": "# 3D trajectory & GNC diagnostic plots (+ interactive HTML)",
       "code.copy": "Copy", "code.copied": "Copied ✓",
       "hero.meta": "10 tasks · 6 atmospheric · 4 spacecraft · no Gym wrapper",
+      "hero.s1": "Aerospace control tasks", "hero.s2": "Atmospheric & orbital",
+      "hero.s3": "Batched tensor & graphs", "hero.s4": "PBR replays & telemetry",
       "hero.artAlt": "Brand illustration: AerospaceRL with a booster, UAV, quadrotor and satellite above Earth.",
       "hero.artCap": "Brand illustration — not a simulation capture.",
       "tasks.title": "Ten environments, one contract",
@@ -1076,6 +1120,8 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
       "code.diag": "# 生成 3D 轨迹与 GNC 诊断图（含交互式 HTML）",
       "code.copy": "复制", "code.copied": "已复制 ✓",
       "hero.meta": "10 个任务 · 6 个大气 · 4 个航天 · 无 Gym 封装",
+      "hero.s1": "航空航天控制任务", "hero.s2": "6 大气 + 4 航天器",
+      "hero.s3": "批量张量与 CUDA Graph", "hero.s4": "PBR 3D 回放与遥测",
       "hero.artAlt": "品牌插画：AerospaceRL 标识与地球上方的火箭、固定翼、四旋翼和卫星。",
       "hero.artCap": "品牌插画，不是仿真截图。",
       "tasks.title": "十个环境，一套契约",

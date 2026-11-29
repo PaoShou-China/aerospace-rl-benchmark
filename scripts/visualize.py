@@ -155,6 +155,7 @@ from environments.satellite.rendezvous_docking import (  # noqa: E402
 
 from algorithms.baselines.baselines import build_baseline  # noqa: E402
 from algorithms.train_utils import RslVecEnv  # noqa: E402
+from scripts.pbr_assets import get_pbr_maps, prepare_pbr_mesh  # noqa: E402
 
 ENVS = {
     "quadx": QuadXWaypointsEnv,
@@ -185,7 +186,7 @@ HIDDEN = np.array((0.0, 0.0, -1e5))  # park spot for unused trail markers
 # dashboard screenshot; a full-frame replay with floating glass reads as a
 # mission film while keeping every number legible.
 MAIN_RES = (1440, 810)
-CLOSE_RES = (460, 259)  # 16:9 inset; native resolution of the second camera
+CLOSE_RES = (392, 220)  # sleek 16:9 inset; leaves 75%+ of the frame to the hero 3D scene
 CLOSE_HERO_RES = (960, 540)  # standalone close-up replay resolution
 FRAME_RES = MAIN_RES
 CARD_BG = (8, 13, 19)
@@ -262,28 +263,88 @@ WORLD_UP = (0.0, 0.0, 1.0)  # keep every inset free of camera roll
 # cloud/smoke layer instead. Missing files fall back to the procedural sky.
 BACKDROP_DIR = Path(__file__).resolve().parent.parent / "assets" / "backgrounds"
 BACKDROPS = {
-    "quadx": ("quadx.jpg", 0.74, 0.50),
-    "quadx_track": ("quadx_track.jpg", 0.80, 0.72),
-    "fixedwing": ("fixedwing.jpg", 0.78, 0.55),
-    "quadplane": ("quadx.jpg", 0.80, 0.55),
-    "rocket": ("rocket.jpg", 0.78, 0.55),
-    "missile": ("missile.jpg", 0.70, 0.55),
-    "satellite": ("satellite.jpg", 0.62, 0.50),
-    "transfer": ("transfer.jpg", 0.52, 0.50),
-    "docking": ("docking.jpg", 0.66, 0.50),
-    "rendezvous": ("rendezvous.jpg", 0.58, 0.50),
+    "quadx": ("quadx.jpg", 0.80, 0.50),
+    "quadx_track": ("quadx_track.jpg", 0.82, 0.72),
+    "fixedwing": ("fixedwing.jpg", 0.80, 0.55),
+    "quadplane": ("quadx.jpg", 0.82, 0.55),
+    "rocket": ("rocket.jpg", 0.80, 0.55),
+    "missile": ("missile.jpg", 0.74, 0.55),
+    "satellite": ("satellite.jpg", 0.34, 0.50),
+    "transfer": ("transfer.jpg", 0.44, 0.50),
+    "docking": ("docking.jpg", 0.62, 0.50),
+    "rendezvous": ("rendezvous.jpg", 0.52, 0.50),
 }
-# Ground cover: (theme, patch wavelength [m], exclusion radius [m]). The post
-# pass reconstructs world XY from the depth buffer and repaints upward-facing
-# pixels near z=0 as grass (all atmospheric tasks) or dry grass / sea.
+# Ground cover: (theme, patch wavelength [m], exclusion radius [m]).
 GROUND_DETAIL = {
     "quadx": ("grass", 3.0, 0.0),
     "quadx_track": ("grass", 5.0, 0.0),
     "fixedwing": ("grass", 80.0, 0.0),
     "quadplane": ("grass", 80.0, 0.0),
-    "rocket": ("grass", 50.0, 30.0),
+    "rocket": ("dry", 45.0, 32.0),
     "missile": ("grass", 900.0, 0.0),
 }
+# Per-task physical lighting rigs matching each backdrop's sun angle & mood:
+#   ambient: VisOptions ambient RGB
+#   lights:  Genesis VisOptions directional light dicts
+#   key_dir: unit direction TOWARD key light (screen-space normal shading)
+#   key_col: screen-space specular/key tint
+#   rim_col: sky-bounce / Earthshine rim tint
+#   rim_gain: rim strength multiplier
+_LIGHT_PROFILES = {
+    "rocket": dict(
+        ambient=(0.14, 0.13, 0.16),
+        lights=[
+            {"type": "directional", "dir": (-0.75, -0.48, -0.34), "color": (1.00, 0.74, 0.44), "intensity": 4.8},
+            {"type": "directional", "dir": (0.62, 0.45, -0.45), "color": (0.40, 0.55, 0.85), "intensity": 1.3},
+        ],
+        key_dir=(0.75, 0.48, 0.34),
+        key_col=(1.12, 0.78, 0.46),
+        rim_col=(0.45, 0.32, 0.24),
+        rim_gain=1.15,
+    ),
+    "missile": dict(
+        ambient=(0.18, 0.21, 0.26),
+        lights=[
+            {"type": "directional", "dir": (-0.52, -0.46, -0.72), "color": (0.94, 0.96, 1.00), "intensity": 4.5},
+            {"type": "directional", "dir": (0.40, 0.40, -0.50), "color": (0.50, 0.64, 0.82), "intensity": 1.2},
+        ],
+        key_dir=(0.52, 0.46, 0.72),
+        key_col=(0.96, 0.98, 1.02),
+        rim_col=(0.30, 0.46, 0.68),
+        rim_gain=1.05,
+    ),
+    "daylight": dict(
+        ambient=(0.20, 0.24, 0.28),
+        lights=[
+            {"type": "directional", "dir": (-0.48, -0.56, -0.68), "color": (1.00, 0.96, 0.90), "intensity": 4.3},
+            {"type": "directional", "dir": (0.42, 0.35, -0.50), "color": (0.56, 0.74, 0.96), "intensity": 1.35},
+        ],
+        key_dir=(0.48, 0.56, 0.68),
+        key_col=(1.02, 0.98, 0.90),
+        rim_col=(0.32, 0.52, 0.78),
+        rim_gain=0.95,
+    ),
+    "space": dict(
+        ambient=(0.06, 0.08, 0.11),
+        lights=[
+            {"type": "directional", "dir": (-0.78, -0.34, -0.52), "color": (1.00, 0.97, 0.92), "intensity": 5.4},
+            {"type": "directional", "dir": (0.12, 0.14, 0.98), "color": (0.24, 0.52, 0.96), "intensity": 1.30},
+        ],
+        key_dir=(0.78, 0.34, 0.52),
+        key_col=(1.08, 1.02, 0.92),
+        rim_col=(0.22, 0.52, 0.96),
+        rim_gain=1.65,
+    ),
+}
+_RIBBON_TRAILS = []  # active 3D screen-space glowing ribbon trails for the current scene
+_RENDER_FPS = 30
+
+
+def _light_profile(task):
+    if task in _LIGHT_PROFILES:
+        return _LIGHT_PROFILES[task]
+    outdoor = TASK_META.get(task, ("", "", ACCENT_COLOR, True))[3]
+    return _LIGHT_PROFILES["daylight"] if outdoor else _LIGHT_PROFILES["space"]
 
 
 
@@ -610,8 +671,24 @@ def _box(scene, size, color, pos=(0, 0, 0)):
     )
 
 
-def _trail(scene, radius, color):
-    return [_marker(scene, radius, color, (0, 0, -1e5)) for _ in range(TRAIL_MARKERS)]
+def _trail(scene, radius, color, width=2.8, glow=True, fade=True, dashed=False):
+    """Register a depth-tested, anti-aliased glowing 3D ribbon trail.
+
+    Replaces chunky 256-sphere bead chains with continuous tapered vector
+    ribbons composited in `_post()` against the true Z-buffer.
+    """
+    handle = {
+        "kind": "ribbon",
+        "color": tuple(float(c) for c in color[:3]),
+        "alpha": float(color[3]) if len(color) > 3 else 0.90,
+        "width": float(width),
+        "glow": bool(glow),
+        "fade": bool(fade),
+        "dashed": bool(dashed),
+        "points": [],
+    }
+    _RIBBON_TRAILS.append(handle)
+    return handle
 
 
 def _hull_standoff(u, s_size, c_nose, margin):
@@ -701,16 +778,7 @@ def _outside_box(pts, box):
 
 
 def _update_trail(markers, path, clearance=0.0, span=1.0, occlude=None):
-    """Replay historical positions without covering the current entity.
-
-    `clearance` (scene metres) drops the newest history points inside the
-    current body's displayed envelope: on the 16x rocket the last beads would
-    otherwise sit on the airframe, and the space chasers are 5 / 14 m long.
-    `span` keeps only the newest fraction of the history, so a long vertical
-    descent does not turn into a light column across the whole sky.
-    `occlude` is a predicate dropping beads that fall inside another body, so
-    the docking path does not spear visibly through the station hull.
-    """
+    """Replay historical positions without covering the current entity."""
     history = path[:-1]
     if span < 1.0 and history:
         history = history[max(0, int(len(history) * (1.0 - span))):]
@@ -721,6 +789,14 @@ def _update_trail(markers, path, clearance=0.0, span=1.0, occlude=None):
     if occlude is not None and history:
         keep = np.asarray(occlude(np.asarray(history, float)), dtype=bool)
         history = [p for p, k in zip(history, keep) if k]
+    if isinstance(markers, dict) and markers.get("kind") == "ribbon":
+        n = min(len(history), TRAIL_MARKERS)
+        if n < 2:
+            markers["points"] = []
+            return
+        picked = np.linspace(0, len(history) - 1, n).astype(int)
+        markers["points"] = [np.asarray(history[i], dtype=np.float64) for i in picked]
+        return
     n = min(len(history), TRAIL_MARKERS)
     if n == 0:
         for m in markers:
@@ -825,31 +901,31 @@ class _Rig:
 _MODEL_DIR = Path(tempfile.gettempdir()) / "pyflyt_vis_models"
 # colour, roughness, metallic
 _MODEL_MATS = {
-    "white": ((0.86, 0.88, 0.91, 1.0), 0.55, 0.05),
-    "shell": ((0.70, 0.72, 0.76, 1.0), 0.50, 0.10),
-    "carbon": ((0.055, 0.060, 0.070, 1.0), 0.55, 0.15),
-    "pcb": ((0.035, 0.048, 0.052, 1.0), 0.50, 0.10),
-    "motor": ((0.100, 0.105, 0.115, 1.0), 0.38, 0.75),
-    "metal": ((0.70, 0.72, 0.76, 1.0), 0.30, 0.90),
-    "propw": ((0.88, 0.89, 0.90, 1.0), 0.45, 0.05),
-    "propd": ((0.070, 0.070, 0.080, 1.0), 0.45, 0.10),
-    "battery": ((0.050, 0.060, 0.075, 1.0), 0.45, 0.10),
-    "label": ((0.82, 0.85, 0.88, 1.0), 0.60, 0.00),
-    "led": ((0.95, 0.20, 0.16, 1.0), 0.35, 0.00),
-    "ledg": ((0.20, 0.95, 0.35, 1.0), 0.35, 0.00),
-    "ledb": ((0.25, 0.75, 1.00, 1.0), 0.35, 0.00),
-    "blue": ((0.075, 0.170, 0.470, 1.0), 0.45, 0.10),
-    "red": ((0.62, 0.075, 0.075, 1.0), 0.45, 0.10),
-    "dark": ((0.035, 0.040, 0.050, 1.0), 0.55, 0.10),
-    "grey": ((0.30, 0.32, 0.35, 1.0), 0.50, 0.30),
-    "black": ((0.012, 0.014, 0.018, 1.0), 0.60, 0.05),
-    "gold": ((0.72, 0.54, 0.20, 1.0), 0.38, 0.65),
-    "solar": ((0.045, 0.085, 0.240, 1.0), 0.30, 0.20),
-    "orange": ((0.86, 0.42, 0.065, 1.0), 0.45, 0.10),
-    "band": ((0.72, 0.60, 0.15, 1.0), 0.45, 0.10),
-    "glass": ((0.045, 0.060, 0.080, 1.0), 0.15, 0.35),
-    "chip": ((0.020, 0.020, 0.025, 1.0), 0.50, 0.10),
-    "wire": ((0.16, 0.05, 0.05, 1.0), 0.55, 0.05),
+    "white": ((0.90, 0.92, 0.95, 1.0), 0.42, 0.08),
+    "shell": ((0.76, 0.79, 0.83, 1.0), 0.36, 0.22),
+    "carbon": ((0.065, 0.072, 0.085, 1.0), 0.32, 0.22),
+    "pcb": ((0.035, 0.058, 0.055, 1.0), 0.38, 0.15),
+    "motor": ((0.140, 0.148, 0.165, 1.0), 0.28, 0.85),
+    "metal": ((0.76, 0.79, 0.84, 1.0), 0.24, 0.92),
+    "propw": ((0.90, 0.91, 0.93, 1.0), 0.38, 0.08),
+    "propd": ((0.075, 0.078, 0.090, 1.0), 0.38, 0.15),
+    "battery": ((0.055, 0.068, 0.085, 1.0), 0.40, 0.12),
+    "label": ((0.86, 0.88, 0.92, 1.0), 0.50, 0.05),
+    "led": ((0.98, 0.22, 0.18, 1.0), 0.25, 0.05),
+    "ledg": ((0.22, 0.98, 0.42, 1.0), 0.25, 0.05),
+    "ledb": ((0.25, 0.78, 1.00, 1.0), 0.25, 0.05),
+    "blue": ((0.085, 0.210, 0.540, 1.0), 0.32, 0.18),
+    "red": ((0.70, 0.095, 0.090, 1.0), 0.32, 0.16),
+    "dark": ((0.045, 0.050, 0.062, 1.0), 0.38, 0.20),
+    "grey": ((0.36, 0.39, 0.44, 1.0), 0.34, 0.48),
+    "black": ((0.025, 0.028, 0.034, 1.0), 0.40, 0.18),
+    "gold": ((0.88, 0.68, 0.22, 1.0), 0.24, 0.90),
+    "solar": ((0.065, 0.130, 0.340, 1.0), 0.18, 0.36),
+    "orange": ((0.92, 0.46, 0.085, 1.0), 0.34, 0.15),
+    "band": ((0.82, 0.68, 0.18, 1.0), 0.32, 0.35),
+    "glass": ((0.050, 0.075, 0.110, 1.0), 0.10, 0.45),
+    "chip": ((0.028, 0.030, 0.038, 1.0), 0.35, 0.25),
+    "wire": ((0.22, 0.06, 0.06, 1.0), 0.48, 0.08),
 }
 
 
@@ -957,24 +1033,47 @@ def _m_prop_tips(radius, phase=0.0, width=0.022, thick=0.0024):
 
 
 def _model(scene, name, groups, scale=1.0, pos=(0.0, 0.0, 0.0)):
-    """Load a multi-material model as one mesh entity per material."""
+    """Load a multi-material PBR model with crease-split smooth normals and box UVs."""
     _MODEL_DIR.mkdir(parents=True, exist_ok=True)
     ents, lowest, by_key = [], 0.0, {}
     for key, meshes in groups.items():
         mesh = trimesh.util.concatenate(meshes)
         mesh.remove_unreferenced_vertices()
         lowest = min(lowest, float(np.min(mesh.bounds[:, 2])))
-        path = _MODEL_DIR / f"{name}_{key}.obj"
+        uv_scale = 2.0 if key in ("solar", "carbon") else (1.4 if key == "gold" else 1.1)
+        mesh = prepare_pbr_mesh(mesh, uv_scale=uv_scale, crease_deg=42.0)
+        path = _MODEL_DIR / f"{name}_{key}_pbr.obj"
         mesh.export(path)
         color, rough, metallic = _MODEL_MATS[key]
+        pbr_maps = get_pbr_maps(key)
+        if pbr_maps is not None:
+            diff_arr, norm_arr = pbr_maps
+            surface = gs.surfaces.Default(
+                diffuse_texture=gs.textures.ImageTexture(image_array=diff_arr),
+                normal_texture=gs.textures.ImageTexture(image_array=norm_arr),
+                roughness=rough,
+                metallic=metallic,
+                smooth=True,
+            )
+        else:
+            emissive = (
+                (color[0] * 0.85, color[1] * 0.85, color[2] * 0.85)
+                if key in ("led", "ledg", "ledb")
+                else None
+            )
+            surface = gs.surfaces.Plastic(
+                color=color,
+                roughness=rough,
+                metallic=metallic,
+                emissive=emissive,
+                smooth=True,
+            )
         ent = scene.add_entity(
             gs.morphs.Mesh(
                 file=str(path), scale=scale, pos=tuple(pos),
                 collision=False, fixed=False,
             ),
-            surface=gs.surfaces.Plastic(
-                color=color, roughness=rough, metallic=metallic, smooth=False
-            ),
+            surface=surface,
         )
         by_key[key] = ent
         ents.append(ent)
@@ -1990,14 +2089,68 @@ def _perp_basis(d):
     return u, np.cross(d, u)
 
 
+_FONT_CACHE = {}
+_RESOLVED_FONTS = None
+
+
+def _resolve_font_paths():
+    global _RESOLVED_FONTS
+    if _RESOLVED_FONTS is not None:
+        return _RESOLVED_FONTS
+    mpl_ttf = None
+    try:
+        import matplotlib  # noqa: E402
+        mpl_ttf = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+    except Exception:
+        pass
+    win = Path("C:/Windows/Fonts")
+
+    def pick(candidates):
+        for p in candidates:
+            if p and Path(p).exists():
+                return str(p)
+        return None
+
+    _RESOLVED_FONTS = {
+        ("sans", True): pick([
+            win / "segoeuib.ttf",
+            mpl_ttf / "DejaVuSans-Bold.ttf" if mpl_ttf else None,
+            FONT_PATH,
+            win / "arialbd.ttf",
+        ]),
+        ("sans", False): pick([
+            win / "segoeui.ttf",
+            mpl_ttf / "DejaVuSans.ttf" if mpl_ttf else None,
+            FONT_REGULAR,
+            win / "arial.ttf",
+        ]),
+        ("mono", True): pick([
+            win / "consolab.ttf",
+            mpl_ttf / "DejaVuSansMono-Bold.ttf" if mpl_ttf else None,
+            FONT_MONO_BOLD,
+        ]),
+        ("mono", False): pick([
+            win / "consola.ttf",
+            mpl_ttf / "DejaVuSansMono.ttf" if mpl_ttf else None,
+            FONT_MONO,
+        ]),
+    }
+    return _RESOLVED_FONTS
+
+
 def _font(size, bold=True):
     from PIL import ImageFont  # noqa: E402
 
-    path = FONT_PATH if bold else FONT_REGULAR
+    key = ("sans", bool(bold), int(size))
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
+    path = _resolve_font_paths().get(("sans", bool(bold)))
     try:
-        return ImageFont.truetype(path, size)
+        f = ImageFont.truetype(path, size) if path else ImageFont.load_default()
     except OSError:
-        return ImageFont.load_default()
+        f = ImageFont.load_default()
+    _FONT_CACHE[key] = f
+    return f
 
 
 def _fit(draw, text, font, max_px):
@@ -2035,11 +2188,16 @@ def _rgba(color, alpha):
 def _mono(size, bold=True):
     from PIL import ImageFont  # noqa: E402
 
-    path = FONT_MONO_BOLD if bold else FONT_MONO
+    key = ("mono", bool(bold), int(size))
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
+    path = _resolve_font_paths().get(("mono", bool(bold)))
     try:
-        return ImageFont.truetype(path, size)
+        f = ImageFont.truetype(path, size) if path else _font(size, bold)
     except OSError:
-        return _font(size, bold)
+        f = _font(size, bold)
+    _FONT_CACHE[key] = f
+    return f
 
 
 def _split_unit(value):
@@ -2232,10 +2390,10 @@ def _ground_texture(a, depth, sky_mask, task, cache):
     inc = np.clip(np.abs(rays[..., 2]), 0.05, 1.0)
     pix = ray_len * (2.0 * math.tan(math.radians(fov) * 0.5) / a.shape[0]) / inc
     x, y = pos[..., 0], pos[..., 1]
-    # depth quantisation grows with range: a fixed metre tolerance drops whole
-    # pixel rows out of the repaint at grazing distance, which shows up as
-    # horizontal scan lines across the meadow
-    zmax = np.maximum(max(0.05, scale * 0.012), ray_len * 0.004)
+    # depth quantisation grows with range (especially at 4 km altitude in
+    # missile): scale tolerance smoothly with ray length so zero rows drop out
+    # as horizontal zebra scanlines.
+    zmax = np.maximum(max(0.18, scale * 0.025), ray_len * 0.022)
     g = (~sky_mask) & (n[..., 2] > 0.55) & (np.abs(pos[..., 2]) < zmax)
     if exclude:
         g = g & ((x * x + y * y) > exclude * exclude)
@@ -2440,13 +2598,18 @@ def _plume_overlay(a, cam, plume):
     r_v = np.abs(v) / np.maximum(prof, 1e-3)
     core = np.clip(1.0 - r_v ** 2, 0.0, 1.0) ** 1.5
     halo = np.exp(-((np.abs(v) / np.maximum(prof, 1e-3) * 0.75) ** 2)) * 0.30
-    # boiling edge: low-frequency noise scrolling down the plume
+    # boiling edge: low-frequency noise scrolling down the plume + Mach diamonds
     noise = _value_noise(u * 3.0, v * 0.9 - tick * 0.06, 5, 3, 23)
     core = core * (0.55 + 0.75 * noise)
+    diamonds = (
+        np.exp(-((np.abs(v) / np.maximum(prof * 0.36, 1e-3)) ** 2))
+        * (np.clip(np.sin(u * 6.5 * math.pi), 0.0, 1.0) ** 3)
+        * np.clip(1.0 - u / 0.72, 0.0, 1.0)
+    )
     stops_u = (0.00, 0.10, 0.35, 0.70, 1.00)
     stops_c = np.array(
-        ((1.00, 0.97, 0.86), (1.00, 0.82, 0.40), (1.00, 0.52, 0.10),
-         (0.96, 0.22, 0.02), (0.40, 0.04, 0.003)),
+        ((1.00, 0.98, 0.90), (1.00, 0.84, 0.44), (1.00, 0.54, 0.12),
+         (0.96, 0.24, 0.03), (0.42, 0.05, 0.005)),
         np.float32,
     )
     uu = np.clip(u, 0.0, 1.0)
@@ -2455,14 +2618,97 @@ def _plume_overlay(a, cam, plume):
     ).astype(np.float32)
     fade = np.clip((u_max - u) / 0.06, 0.0, 1.0)
     fade *= np.clip(u / 0.02, 0.0, 1.0)  # soft throat, no square cap at the bell
-    # a distant plume is only a few pixels tall: lift the glow so it still
-    # reads as a light source in the wide shot
     boost = float(np.clip(120.0 / max(L, 1.0), 1.0, 2.0))
-    gain = (core * 0.95 + halo * 0.55) * fade * boost
-    gain *= m
+    gain = (core * 0.95 + halo * 0.58) * fade * boost * m
+    d_gain = diamonds * 0.52 * fade * boost * m
     sub = a[y0:y1, x0:x1]
-    a[y0:y1, x0:x1] = np.clip(sub + col * gain[..., None], 0.0, 1.0)
+    a[y0:y1, x0:x1] = np.clip(
+        sub + col * gain[..., None] + np.array((1.0, 0.96, 0.88), np.float32) * d_gain[..., None],
+        0.0,
+        1.0,
+    )
     return a
+
+
+def _trail_overlay(a, depth, cam):
+    """Depth-tested, anti-aliased glowing 3D ribbon trails in screen space."""
+    if cam is None or not _RIBBON_TRAILS:
+        return a
+    from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
+
+    cpos, look, up, fov, _ = cam
+    h, w = a.shape[:2]
+    cpos = np.asarray(cpos, dtype=np.float64)
+    fwd = np.asarray(look, dtype=np.float64) - cpos
+    fwd /= max(float(np.linalg.norm(fwd)), 1e-9)
+    right = np.cross(fwd, np.asarray(up, dtype=np.float64))
+    right /= max(float(np.linalg.norm(right)), 1e-9)
+    up2 = np.cross(right, fwd)
+    fpx = (h * 0.5) / math.tan(math.radians(fov) * 0.5)
+    scale_px = h / 810.0
+
+    core_img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    glow_img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    dc = ImageDraw.Draw(core_img)
+    dg = ImageDraw.Draw(glow_img)
+    drew_any = False
+
+    for tr in _RIBBON_TRAILS:
+        pts = tr.get("points")
+        if not pts or len(pts) < 2:
+            continue
+        arr = np.asarray(pts, dtype=np.float64)
+        rel = arr - cpos[None, :]
+        zs = rel @ fwd
+        xs = w * 0.5 + fpx * (rel @ right) / np.maximum(zs, 1e-4)
+        ys = h * 0.5 - fpx * (rel @ up2) / np.maximum(zs, 1e-4)
+        col = tuple(int(np.clip(c, 0.0, 1.0) * 255) for c in tr["color"])
+        base_a = float(tr.get("alpha", 0.90))
+        base_w = float(tr.get("width", 2.8)) * scale_px
+        fade = bool(tr.get("fade", True))
+        glow = bool(tr.get("glow", True))
+        dashed = bool(tr.get("dashed", False))
+        n = len(arr)
+
+        for i in range(n - 1):
+            if dashed and (i % 2 == 1):
+                continue
+            z0, z1 = zs[i], zs[i + 1]
+            if z0 <= 0.15 or z1 <= 0.15:
+                continue
+            x0, y0, x1, y1 = xs[i], ys[i], xs[i + 1], ys[i + 1]
+            if (x0 < -40 and x1 < -40) or (x0 > w + 40 and x1 > w + 40):
+                continue
+            if (y0 < -40 and y1 < -40) or (y0 > h + 40 and y1 > h + 40):
+                continue
+            # Depth occlusion test at segment midpoint against scene Z-buffer
+            if depth is not None:
+                mx = int(np.clip(0.5 * (x0 + x1), 0, w - 1))
+                my = int(np.clip(0.5 * (y0 + y1), 0, h - 1))
+                zd = float(depth[my, mx])
+                zmid = 0.5 * (z0 + z1)
+                if np.isfinite(zd) and zd < zmid * 0.985 - 0.08:
+                    continue
+            frac = (i + 1) / max(1, n - 1)
+            t_alpha = (0.14 + 0.86 * (frac ** 1.45)) if fade else 1.0
+            aa = int(np.clip(base_a * t_alpha * 255.0, 8, 250))
+            ww = max(1, int(round(base_w * (0.45 + 0.55 * frac if fade else 1.0))))
+            dc.line((x0, y0, x1, y1), fill=(*col, aa), width=ww)
+            if glow:
+                ga = int(np.clip(aa * 0.52, 4, 150))
+                dg.line((x0, y0, x1, y1), fill=(*col, ga), width=max(3, ww * 3))
+            drew_any = True
+
+    if not drew_any:
+        return a
+    glow_blur = glow_img.filter(ImageFilter.GaussianBlur(max(2.0, 3.5 * scale_px)))
+    g_arr = np.asarray(glow_blur, dtype=np.float32) / 255.0
+    c_arr = np.asarray(core_img, dtype=np.float32) / 255.0
+    # Additive soft glow + alpha-blended sharp ribbon core
+    a = np.clip(a + g_arr[..., :3] * g_arr[..., 3:4] * 0.85, 0.0, 1.0)
+    ca = c_arr[..., 3:4]
+    a = a * (1.0 - ca) + c_arr[..., :3] * ca
+    return np.clip(a, 0.0, 1.0)
 
 
 def _post(rgb, depth, task):
@@ -2533,10 +2779,10 @@ def _post(rgb, depth, task):
                 (np.clip(plate[row], 0.0, 1.0)[None] * 255.0).astype(np.uint8)
             ).filter(ImageFilter.GaussianBlur(28))
             bg = np.asarray(row_img, np.float32)[0] / 255.0
-            # dissolve the bottom of the plate into that horizon colour: the
-            # fogged ground meets it there, and a bare cut reads as a hard
-            # horizontal line across the frame
-            seam = np.clip((hy - yy) / 0.025, 0.0, 1.0)[..., None]
+            # wider horizon transition dissolves the sky plate smoothly into
+            # atmospheric fog with zero hard sticker cut
+            seam = np.clip((hy - yy) / 0.085, 0.0, 1.0)[..., None]
+            seam = seam * seam * (3.0 - 2.0 * seam)
             sky = plate * seam + bg * (1.0 - seam)
         elif outdoor:
             # polar dusk: near-black zenith, teal mid, muted slate horizon
@@ -2585,18 +2831,23 @@ def _post(rgb, depth, task):
         if limb.any():
             a[limb] += np.array((0.035, 0.022, 0.012), np.float32)
 
-    # screen-space key / rim / specular from the rasteriser normal buffer
+    # scene-matched screen-space PBR key / Earthshine-rim / specular accent
+    lp = _light_profile(task)
     normal = _LAST_NORMAL
     if normal is not None and normal.shape[:2] == a.shape[:2]:
         n = normal.astype(np.float32) / 127.5 - 1.0
         n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
-        L = np.array((0.38, 0.55, 0.74), np.float32)
+        L = np.array(lp["key_dir"], np.float32)
         L /= np.linalg.norm(L)
+        key_col = np.array(lp["key_col"], np.float32)
+        rim_col = np.array(lp["rim_col"], np.float32)
         lam = np.clip(np.sum(n * L, -1), 0.0, 1.0)
         valid = (~sky_mask).astype(np.float32)
-        a *= (1.0 + (0.24 * lam - 0.09) * valid)[..., None]
-        fill = np.clip(np.sum(n * -L, -1), 0.0, 1.0)
-        a += (fill * 0.05 * valid)[..., None] * np.array((0.30, 0.48, 0.75), np.float32)
+        a *= (1.0 + (0.28 * lam - 0.10) * valid)[..., None] * (1.0 + (key_col - 1.0) * (0.45 * lam * valid)[..., None])
+        # directional Earthshine (from -Z in space) or sky bounce fill
+        fill_dir = np.array((0.0, 0.0, -1.0), np.float32) if not outdoor else -L
+        fill = np.clip(np.sum(n * fill_dir, -1), 0.0, 1.0)
+        a += (fill * (0.09 if not outdoor else 0.045) * valid)[..., None] * rim_col
 
         rays = cache.get("rays")
         cam_tag = (
@@ -2622,61 +2873,53 @@ def _post(rgb, depth, task):
                     + up2[None, None, :] * (ys * tv)[:, None, None]
                 )
                 rays /= np.maximum(np.linalg.norm(rays, axis=-1, keepdims=True), 1e-6)
-            # moving camera (slow pan): rebuild in place, never accumulate
             cache["rays"] = rays
             cache["rays_cam"] = cam_tag
         if rays is not None:
             v = -rays
             ndv = np.clip(np.abs(np.sum(n * v, -1)), 0.0, 1.0)
-            rim = ((1.0 - ndv) ** 2.4) * valid
-            space_boost = 1.0 if outdoor else 1.7
-            a += rim[..., None] * np.array((0.10, 0.22, 0.36), np.float32) * space_boost
+            rim = ((1.0 - ndv) ** 2.6) * valid
+            a += rim[..., None] * rim_col * (0.28 * lp["rim_gain"])
             hv = L + v
             hv /= np.maximum(np.linalg.norm(hv, axis=-1, keepdims=True), 1e-6)
-            spec = (np.clip(np.sum(n * hv, -1), 0.0, 1.0) ** 30.0) * valid
-            a += spec[..., None] * np.array((0.10, 0.09, 0.075), np.float32) * space_boost
+            spec = (np.clip(np.sum(n * hv, -1), 0.0, 1.0) ** 36.0) * valid
+            a += spec[..., None] * key_col * (0.14 * lp["rim_gain"])
         a = np.clip(a, 0.0, 1.0)
 
     a = _ground_texture(a, d, sky_mask, task, cache)
 
     if not sky_mask.all() and depth is not None:
-        # aerial haze belongs to the ground/horizon only: vehicles, markers and
-        # emissive plumes must stay crisp instead of being washed into the plate
         ground = cache.get("ground_mask")
         if ground is None or ground.shape[:2] != a.shape[:2]:
             ground = ~sky_mask
-        # Haze is anchored at the *far* ground quantile, not the median: the
-        # near field stays crisp and dark, only the horizon dissolves. Using a
-        # low quantile here washed the whole floor into the sky colour.
-        ref = float(np.percentile(d[ground], 96)) if ground.any() else 1.0
+        ref = float(np.percentile(d[ground], 95)) if ground.any() else 1.0
         ref = max(ref, 1e-6)
         if outdoor:
-            fog = 1.0 - np.exp(-((d / (ref * 0.85)) ** 1.7))
-            # a photographic plate carries its own horizon haze, so let the
-            # far ground dissolve into it more fully than the flat gradient
-            cap = 0.90 if cache.get("plate") else 0.78
+            fog = 1.0 - np.exp(-((d / (ref * 0.72)) ** 1.65))
+            cap = 0.96 if cache.get("plate") else 0.85
             if task == "missile":
-                # the whole frame is grassland seen from 4 km: keep the meadow
-                # readable instead of dissolving it into a dark storm horizon
-                cap *= 0.45
-            fog = np.clip(fog, 0.0, 0.92) * cap * ground
+                cap *= 0.72
+            fog = np.clip(fog, 0.0, 0.96) * cap * ground
             a = a * (1.0 - fog)[..., None] + cache["bg"] * fog[..., None]
         else:
             haze = 1.0 - np.exp(-((d / (ref * 1.2)) ** 1.5))
-            haze = np.clip(haze, 0.0, 0.5) * 0.10 * ground
+            haze = np.clip(haze, 0.0, 0.5) * 0.08 * ground
             a = a * (1.0 - haze)[..., None] + cache["bg"] * haze[..., None]
 
     if not outdoor:
-        a = np.clip(a * 1.10, 0.0, 1.0)
+        a = np.clip(a * 1.12, 0.0, 1.0)
 
     if task == "transfer":
         a = _apply_earth(a, depth, cache)
 
-    # film grade: gentle S-curve, cool shadows, warm highlights
+    # depth-tested glowing 3D ribbon trails (replaces beaded sphere trails)
+    a = _trail_overlay(a, depth, _LAST_CAM)
+
+    # ACES Filmic cinematic tone mapping (preserves highlights & shadow richness)
+    x = a * 1.14
+    a = np.clip((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0)
     lum = a.mean(-1, keepdims=True)
-    a = a + (a - lum) * 0.10
-    a = np.clip((a - 0.5) * 1.055 + 0.5, 0.0, 1.0)
-    a = a * 0.985 + np.array((0.004, 0.007, 0.012), np.float32)
+    a = np.clip(a + (a - lum) * 0.08, 0.0, 1.0)
 
     # bloom: threshold the highlights, blur them at 1/4 res, add back
     bright = np.clip(a - 0.76, 0.0, 1.0)
@@ -2853,8 +3096,10 @@ def _earth_layer(h, w, cam_state):
 def _apply_earth(a, depth, cache):
     if _LAST_CAM is None or depth is None:
         return a
-    if "earth" not in cache:
+    cam_sig = tuple(np.round(_LAST_CAM[0], 1)) + tuple(np.round(_LAST_CAM[1], 1))
+    if cache.get("earth_cam") != cam_sig or "earth" not in cache:
         cache["earth"] = _earth_layer(a.shape[0], a.shape[1], _LAST_CAM)
+        cache["earth_cam"] = cam_sig
     surf, hit, t, outer = cache["earth"]
     tol = np.maximum(0.025 * t, 0.03)
     # alpha reaches 1 exactly at the rasterised surface (depth == t); the
@@ -3015,90 +3260,86 @@ def _frame(main_rgb, close_rgb, state, label=None, depth=None):
         od.text((ix + 18, iy + 18), tag, font=tf, fill=_rgba(accent, 235))
         canvas = Image.alpha_composite(canvas.convert("RGBA"), ov).convert("RGB")
 
-    # ---------------- HUD glass panel (bottom left) ----------------
-    pw, ph = 540, 300
+    # ---------------- HUD glass panel (compact SpaceX lower-third) ----------------
+    pw, ph = 468, 240
     px, py = mg, H - mg - ph
     panel_mask = Image.new("L", (pw, ph), 0)
     ImageDraw.Draw(panel_mask).rounded_rectangle((0, 0, pw - 1, ph - 1), radius=10, fill=255)
-    under = canvas.crop((px, py, px + pw, py + ph)).filter(ImageFilter.GaussianBlur(12))
-    under = Image.blend(under, Image.new("RGB", (pw, ph), CARD_BG), 0.70)
+    under = canvas.crop((px, py, px + pw, py + ph)).filter(ImageFilter.GaussianBlur(14))
+    under = Image.blend(under, Image.new("RGB", (pw, ph), CARD_BG), 0.72)
     canvas.paste(under, (px, py), panel_mask)
 
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
     d.rounded_rectangle((px, py, px + pw, py + ph), radius=10,
-                        outline=_rgba(accent, 65), width=1)
-    d.rectangle((px + 1, py + 12, px + 3, py + ph - 12), fill=_rgba(accent, 210))
+                        outline=_rgba(accent, 72), width=1)
+    d.rectangle((px + 1, py + 12, px + 3, py + ph - 12), fill=_rgba(accent, 220))
 
-    x0, x1 = px + 22, px + pw - 22
+    x0, x1 = px + 20, px + pw - 20
     code, cat = TASK_META.get(task, ("--", "", accent, True))[:2]
-    d.text((x0, py + 16), code, font=_mono(10), fill=_rgba(accent, 240))
-    d.text((x0 + 52, py + 16), cat, font=_mono(8, bold=False), fill=FAINT_COLOR)
+    d.text((x0, py + 14), code, font=_mono(10), fill=_rgba(accent, 240))
+    d.text((x0 + 50, py + 15), cat, font=_mono(8, bold=False), fill=FAINT_COLOR)
 
     # live / terminal state pill
     result = state.get("result")
     pill = result or "REPLAY"
-    pcol = {"SUCCESS": (46, 150, 92), "FAILURE": (170, 62, 66)}.get(pill, (40, 96, 118))
+    pcol = {"SUCCESS": (42, 160, 98), "FAILURE": (180, 62, 66)}.get(pill, (36, 98, 126))
     pfont = _mono(9)
     ptw = d.textlength(pill, font=pfont)
-    d.rounded_rectangle((x1 - ptw - 34, py + 13, x1, py + 35), radius=11,
-                        fill=_rgba(pcol, 225))
-    d.ellipse((x1 - ptw - 26, py + 21, x1 - ptw - 20, py + 27), fill=(240, 255, 250, 230))
-    d.text((x1 - ptw - 15, py + 19), pill, font=pfont, fill=(240, 248, 250, 245))
+    d.rounded_rectangle((x1 - ptw - 32, py + 11, x1, py + 31), radius=10,
+                        fill=_rgba(pcol, 230))
+    d.ellipse((x1 - ptw - 24, py + 18, x1 - ptw - 18, py + 24), fill=(240, 255, 250, 235))
+    d.text((x1 - ptw - 14, py + 16), pill, font=pfont, fill=(244, 250, 252, 248))
 
-    d.text((x0, py + 40), _fit(d, state["task"], _font(27), x1 - x0 - 10),
-           font=_font(27), fill=TEXT_COLOR)
+    d.text((x0, py + 34), _fit(d, state["task"], _font(23), x1 - x0 - 8),
+           font=_font(23), fill=TEXT_COLOR)
 
     # hero metric, unit in a smaller face
-    d.text((x0, py + 82), state["hero"][0].upper(), font=_mono(8, bold=False),
+    d.text((x0, py + 68), state["hero"][0].upper(), font=_mono(8, bold=False),
            fill=FAINT_COLOR)
     value, unit = _split_unit(state["hero"][1])
-    vf = _font(46)
-    d.text((x0, py + 94), _fit(d, value, vf, 250), font=vf, fill=TEXT_COLOR)
+    vf = _font(36)
+    d.text((x0, py + 79), _fit(d, value, vf, 210), font=vf, fill=TEXT_COLOR)
     if unit:
-        vw = d.textlength(_fit(d, value, vf, 250), font=vf)
-        d.text((x0 + vw + 7, py + 116), unit, font=_mono(13), fill=_rgba(accent, 235))
+        vw = d.textlength(_fit(d, value, vf, 210), font=vf)
+        d.text((x0 + vw + 6, py + 97), unit, font=_mono(12), fill=_rgba(accent, 235))
 
     spark = state.get("spark")
     if spark:
-        _sparkline(d, (x0 + 300, py + 100, x1, py + 154), spark[0], accent, spark[1],
+        _sparkline(d, (x0 + 236, py + 84, x1, py + 128), spark[0], accent, spark[1],
                    idx=state.get("spark_idx"))
 
-    d.line((x0, py + 168, x1, py + 168), fill=(255, 255, 255, 26), width=1)
+    d.line((x0, py + 138, x1, py + 138), fill=(255, 255, 255, 24), width=1)
     row_lab, row_val = _font(10, bold=False), _mono(10)
-    yy = py + 180
+    yy = py + 147
     for row in list(state.get("rows", ()))[:3]:
         lab, val = row[0], row[1]
         vcol = row[2] if len(row) > 2 else TEXT_COLOR
         d.text((x0, yy), lab, font=row_lab, fill=DIM_COLOR)
-        val = _fit(d, val, row_val, (x1 - x0) * 0.55)
-        d.text((x1 - d.textlength(val, font=row_val), yy - 1), val,
+        val = _fit(d, val, row_val, (x1 - x0) * 0.58)
+        d.text((x1 - d.textlength(val, font=row_val), yy), val,
                font=row_val, fill=vcol)
-        yy += 21
-
-    if state.get("note"):
-        d.text((x0, py + 244), _fit(d, state["note"], _mono(8, bold=False), x1 - x0),
-               font=_mono(8, bold=False), fill=FAINT_COLOR)
+        yy += 18
 
     frac = float(state.get("progress") or 0.0)
-    _timeline(d, (x0 + 2, py + ph - 20, x1 - 2, py + ph - 6), frac,
+    _timeline(d, (x0 + 2, py + ph - 18, x1 - 2, py + ph - 6), frac,
               state.get("marks"), accent)
-    d.text((x0, py + ph - 38), "EPISODE", font=_mono(7, bold=False), fill=FAINT_COLOR)
-    d.text((x0 + 62, py + ph - 39), state.get("clock", ""),
+    d.text((x0, py + ph - 34), "EPISODE", font=_mono(7, bold=False), fill=FAINT_COLOR)
+    d.text((x0 + 58, py + ph - 35), state.get("clock", ""),
            font=_mono(9, bold=False), fill=DIM_COLOR)
 
     # ---------------- brand + telemetry header ----------------
-    d.text((mg, 34), "AEROSPACERL", font=_mono(10), fill=(238, 244, 250, 225))
-    d.text((mg + 92, 34), "//  GENESIS", font=_mono(10, bold=False), fill=_rgba(accent, 210))
-    d.line((mg, 52, mg + 196, 52), fill=(255, 255, 255, 34), width=1)
-    d.text((mg, 59), "MISSION REPLAY", font=_mono(8, bold=False), fill=DIM_COLOR)
+    d.text((mg, 28), "AEROSPACERL", font=_mono(10), fill=(238, 244, 250, 230))
+    d.text((mg + 92, 28), "//  GENESIS PBR", font=_mono(10, bold=False), fill=_rgba(accent, 215))
+    d.line((mg, 46, mg + 216, 46), fill=(255, 255, 255, 34), width=1)
+    d.text((mg, 52), "MISSION REPLAY", font=_mono(8, bold=False), fill=DIM_COLOR)
 
     clock = state.get("clock", "")
     phase = state.get("phase", "")
-    d.text((W - mg, 34), clock, font=_mono(10), fill=(238, 244, 250, 225), anchor="ra")
+    d.text((W - mg, 28), clock, font=_mono(10), fill=(238, 244, 250, 230), anchor="ra")
     if phase:
-        d.text((W - mg, 50), phase, font=_mono(8, bold=False), fill=_rgba(accent, 215), anchor="ra")
-    d.text((W - mg, 66), "60 FPS  ·  GENESIS", font=_mono(7, bold=False),
+        d.text((W - mg, 44), phase, font=_mono(8, bold=False), fill=_rgba(accent, 220), anchor="ra")
+    d.text((W - mg, 60), f"{_RENDER_FPS} FPS  ·  GENESIS PBR", font=_mono(7, bold=False),
            fill=FAINT_COLOR, anchor="ra")
 
     canvas = Image.alpha_composite(canvas.convert("RGBA"), ov)
@@ -3390,13 +3631,12 @@ def _dock_rows(f):
 
 
 def _att_sphere(d, ov, accent, frames, fi):
-    """STK-style attitude sphere for the CMG task: target-frame grid, the live
-    body triad, an angular-rate vector and the attitude-error readout."""
+    """STK-style attitude sphere for the CMG task: compact top-right widget."""
     sx, sy = MAIN_RES[0] / 1440.0, MAIN_RES[1] / 810.0
-    x0, y0, x1, y1 = int(944 * sx), int(88 * sy), int(1404 * sx), int(408 * sy)
+    x0, y0, x1, y1 = int(1048 * sx), int(84 * sy), int(1404 * sx), int(356 * sy)
     _chip(d, (x0, y0, x1, y1), accent, "ATTITUDE SPHERE")
-    cx, cy = (x0 + x1) / 2.0, y0 + 152 * sy
-    R = 104 * sy
+    cx, cy = (x0 + x1) / 2.0, y0 + 130 * sy
+    R = 86 * sy
     f = frames[fi]
     q = np.asarray(f["quat"], float)
     qt = np.asarray(f["target_quat"], float)
@@ -3535,9 +3775,9 @@ def _plan_context(task, frames, extras):
 
 
 def _draw_plan(d, ov, task, accent, ctx, frames, fi, yaw):
-    """North-up 2D plan view: grid, scale bar, north arrow, route and trail."""
+    """North-up 2D plan view: sleek compact top-right tactical map."""
     sx, sy = MAIN_RES[0] / 1440.0, MAIN_RES[1] / 810.0
-    px0, py0, px1, py1 = int(944 * sx), int(88 * sy), int(1404 * sx), int(408 * sy)
+    px0, py0, px1, py1 = int(1048 * sx), int(84 * sy), int(1404 * sx), int(336 * sy)
     _chip(d, (px0, py0, px1, py1), accent, None)
     f8 = _mono(max(7, int(8 * sy)), bold=False)
     d.text((px0 + 13, py0 + 9), "PLAN VIEW", font=f8, fill=FAINT_COLOR)
@@ -3702,9 +3942,9 @@ def _draw_plan_zoom(d, ov, accent, ctx, frames, fi, panel):
 
     s = MAIN_RES[1] / 810.0
     px0, _, py1 = panel
-    zw, zh = int(150 * s), int(110 * s)
-    zx0 = px0 + int(16 * s)
-    zy0 = py1 - int(46 * s) - zh  # bottom flush with the map window
+    zw, zh = int(116 * s), int(86 * s)
+    zx0 = px0 + int(14 * s)
+    zy0 = py1 - int(42 * s) - zh  # bottom flush with the compact map window
     path = ctx["path"]
     cur = path[fi]
     rng = float(np.linalg.norm(cur))  # station sits at the plan origin
@@ -3877,8 +4117,8 @@ def _draw_target_tags(d, task, accent, frames, fi):
 
 
 def _gcs_overlay(canvas, task, gcs):
-    """Mission-planner layer: ADI + heading tape, stage strip, plan view and
-    3D target tags, alpha-composited over the finished frame."""
+    """Mission-planner layer: conditional ADI + heading tape, stage strip,
+    compact plan view and 3D target tags."""
     from PIL import Image, ImageDraw
 
     W, H = canvas.size
@@ -3888,8 +4128,11 @@ def _gcs_overlay(canvas, task, gcs):
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
     hero = task == "satellite"
-    _draw_adi(d, ov, accent, roll, pitch, hero)
-    _draw_heading(d, accent, yaw, hero)
+    # Hide ADI on translational-only orbital tasks (quat=None) so no frozen dial
+    # clutters the upper-left corner.
+    if frames[fi].get("quat") is not None:
+        _draw_adi(d, ov, accent, roll, pitch, hero)
+        _draw_heading(d, accent, yaw, hero)
     _draw_stages(d, task, accent, gcs["telem"], frames, gcs["extras"], fi)
     if task == "satellite":
         _att_sphere(d, ov, accent, frames, fi)
@@ -3901,22 +4144,23 @@ def _gcs_overlay(canvas, task, gcs):
 
 
 def build_scene(task, extras, first, close_res=CLOSE_RES):
-    """Visual-only scene; entities returned in a dict for the replay loop."""
+    """Visual-only PBR scene; entities returned in a dict for the replay loop."""
     global _STATIC_SHADOWS
     _STATIC_SHADOWS = []
+    _RIBBON_TRAILS.clear()
+    _POST_CACHE.clear()
     if not gs._initialized:  # pure-tensor tasks never construct a physics scene
         gs.init(backend=gs.cpu, logging_level="warning")
-    # the four space tasks keep the default dark background (stars, orbit
-    # lines); every atmospheric task gets a light sky so horizon corners are
-    # never a black wedge
     outdoor = task in ("quadx", "quadx_track", "fixedwing", "quadplane", "rocket", "missile")
+    lp = _light_profile(task)
     scene = gs.Scene(
         show_viewer=False,
         sim_options=gs.options.SimOptions(gravity=(0, 0, 0)),
         renderer=gs.renderers.Rasterizer(),
         vis_options=gs.options.VisOptions(
-            background_color=SKY_COLOR if outdoor else (0.006, 0.011, 0.020),
-            ambient_light=(0.36, 0.42, 0.50) if outdoor else (0.38, 0.42, 0.50),
+            background_color=SKY_COLOR if outdoor else (0.005, 0.009, 0.017),
+            ambient_light=lp["ambient"],
+            lights=lp["lights"],
             shadow=True,
         ),
     )
@@ -3943,10 +4187,10 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
         cam = scene.add_camera(
             res=MAIN_RES,
             pos=tuple(0.5 * (np.asarray(p0, float) + np.asarray(extras["target"], float))
-                      + np.array((4.6, -6.6, 4.2))),
+                      + np.array((3.4, -4.9, 3.1))),
             lookat=tuple(0.5 * (np.asarray(p0, float) + np.asarray(extras["target"], float))
-                         + np.array((0.0, 0.0, 1.3))),
-            fov=_hfov_match(46, MAIN_RES), far=2000
+                         + np.array((0.0, 0.0, 1.1))),
+            fov=_hfov_match(44, MAIN_RES), far=2000
         )
         ents["close_cam"] = scene.add_camera(
             res=close_res, fov=_hfov_match(45, close_res), far=5000
@@ -3989,90 +4233,62 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
         )
     elif task == "fixedwing":
         _ground(scene, color=GRASS_GROUND)
-        _grid(scene, 220.0, 20.0, color=GRASS_GRID)
         ents["body"] = _model(scene, "cessna", _build_fixedwing(), scale=10.0)
         _add_fixedwing_motion(scene, ents, 10.0)
         ents["wps"] = [_marker(scene, 1.2, (0.92, 0.18, 0.14, 1.0), t) for t in extras["targets"]]
         for t in extras["targets"]:
             wx, wy, wz = (float(v) for v in t)
-            # vertical gate ring: a horizontal ring around the sphere read as
-            # a dark Saturn band in the 3/4 view
             _ring(scene, 2.4, (0.95, 0.24, 0.18, 1.0), (wx, wy, wz),
                   n=64, plane="xz", tube=0.055)
             _beam(scene, (wx, wy, 0.0), wz, (0.95, 0.24, 0.18, 0.22), 0.05)
             _ring(scene, 3.2, (0.55, 0.10, 0.08, 1.0), (wx, wy, 0.03), n=64, tube=0.05)
-        ents["trail"] = _trail(scene, 0.35, (0.2, 0.4, 0.9, 0.6))
-        # fixed global camera centred on the waypoint cluster; the panorama is
-        # its own zone in the composed frame, so nothing is panned away
+        ents["trail"] = _trail(scene, 0.35, (0.28, 0.78, 1.0, 0.88), width=2.8)
         cam = scene.add_camera(
-            res=MAIN_RES, pos=(85, -85, 70), lookat=(0, 0, 30),
-            fov=_hfov_match(55, MAIN_RES), far=5000
+            res=MAIN_RES, pos=(72, -72, 58), lookat=(0, 0, 28),
+            fov=_hfov_match(52, MAIN_RES), far=5000
         )
-        # slow pan: the camera position stays fixed (the waypoint circuit must
-        # never leave frame) but the look-at point eases toward the aircraft so
-        # it cannot drift behind the HUD panel / close-up inset.
         ents["cam_base"] = (
-            np.array((85.0, -85.0, 70.0)), np.array((0.0, 0.0, 30.0))
+            np.array((72.0, -72.0, 58.0)), np.array((0.0, 0.0, 28.0))
         )
         ents["close_cam"] = scene.add_camera(
             res=close_res, fov=_hfov_match(68, close_res), far=5000
         )
     elif task == "quadplane":
-        # Same PyFlyt waypoint scene convention as Fixedwing, with the native
-        # quadplane model (enlarged 10x); no synthetic tilt/mode animation is
-        # introduced.
         _ground(scene, color=GRASS_GROUND)
-        _grid(scene, 220.0, 20.0, color=GRASS_GRID)
         ents["body"] = _model(scene, "quadplane", _build_quadplane(), scale=10.0)
         _add_quadplane_motion(scene, ents, 10.0)
         ents["wps"] = [_marker(scene, 1.2, (0.92, 0.18, 0.14, 1.0), t) for t in extras["targets"]]
         for t in extras["targets"]:
             wx, wy, wz = (float(v) for v in t)
-            # vertical gate ring: a horizontal ring around the sphere read as
-            # a dark Saturn band in the 3/4 view
             _ring(scene, 2.4, (0.95, 0.24, 0.18, 1.0), (wx, wy, wz),
                   n=64, plane="xz", tube=0.055)
             _beam(scene, (wx, wy, 0.0), wz, (0.95, 0.24, 0.18, 0.22), 0.05)
             _ring(scene, 3.2, (0.55, 0.10, 0.08, 1.0), (wx, wy, 0.03), n=64, tube=0.05)
-        ents["trail"] = _trail(scene, 0.35, (0.2, 0.4, 0.9, 0.6))
-        # same fixed global framing as Fixedwing
+        ents["trail"] = _trail(scene, 0.35, (0.28, 0.78, 1.0, 0.88), width=2.8)
         cam = scene.add_camera(
-            res=MAIN_RES, pos=(100, -100, 74), lookat=(0, 0, 32),
-            fov=_hfov_match(55, MAIN_RES), far=5000
+            res=MAIN_RES, pos=(84, -84, 62), lookat=(0, 0, 30),
+            fov=_hfov_match(52, MAIN_RES), far=5000
         )
         ents["cam_base"] = (
-            np.array((100.0, -100.0, 74.0)), np.array((0.0, 0.0, 32.0))
+            np.array((84.0, -84.0, 62.0)), np.array((0.0, 0.0, 30.0))
         )
         ents["close_cam"] = scene.add_camera(
             res=close_res, fov=_hfov_match(68, close_res), far=5000
         )
     elif task == "rocket":
-        # The telephoto hero camera sits ~735 m from the pad.  A 520 m plane
-        # ended before the horizon and a 100 km plane crosses the 5 km far
-        # plane; either way the bright sunset column in the sky plate leaks
-        # below the horizon as a searchlight.  Keep the plane inside the far
-        # clip so every ground pixel wins the sky-mask test.
-        _ground(scene, 4000.0, color=GRASS_GROUND)
-        # no ground grid: at this near-ground camera the 25 m lines crowd
-        # together towards the horizon into moire scan lines
+        _ground(scene, 4000.0, color=DRY_GROUND)
         _urdf(scene, MODELS / "landing_pad.urdf", pos=(0, 0, 0.1))
-        _cyl(scene, 30.0, 0.10, (0.09, 0.18, 0.22, 1.0), (0, 0, 0.06))
-        # concrete-pad markings: a light centre disc + yellow ring so the pad
-        # does not read as grass with a cyan halo
-        _cyl(scene, 2.4, 0.02, (0.78, 0.80, 0.82, 1.0), (0, 0, 0.125))
-        _ring(scene, 4.2, (0.95, 0.82, 0.20, 1.0), (0, 0, 0.125), n=64, tube=0.07)
-        for rr, tt in ((6.0, 1.0), (10.0, 0.8), (15.0, 0.65), (22.0, 0.55), (30.0, 0.45)):
-            _ring(scene, rr, (0.45, 0.90, 1.0, 1.0), (0, 0, 0.14), n=80, tube=tt)
-        # pad cross + dashed altitude ladder: gives the empty descent corridor
-        # a readable structure at 700-900 m camera range. The ladder is offset
-        # to the side of the descent axis so the 16x airframe never intersects
-        # it (on-axis bars showed up as cyan dashes across the close-up body).
-        _box(scene, (56.0, 0.35, 0.04), (0.35, 0.75, 0.88, 1.0), (0.0, 0.0, 0.15))
-        _box(scene, (0.35, 56.0, 0.04), (0.35, 0.75, 0.88, 1.0), (0.0, 0.0, 0.15))
-        for z in range(15, 460, 15):
-            ents.setdefault("ladder", []).append(
-                _box(scene, (4.6, 1.5, 0.35), (0.30, 0.58, 0.70, 1.0), (-120.0, 0.0, float(z)))
-            )
+        # Realistic weathered concrete landing pad with soot centre & amber-white markings
+        _cyl(scene, 32.0, 0.14, (0.22, 0.23, 0.25, 1.0), (0, 0, 0.07))
+        _cyl(scene, 28.5, 0.04, (0.17, 0.18, 0.20, 1.0), (0, 0, 0.14))
+        _cyl(scene, 7.5, 0.02, (0.09, 0.09, 0.10, 1.0), (0, 0, 0.165))
+        _ring(scene, 14.0, (0.92, 0.76, 0.24, 1.0), (0, 0, 0.17), n=72, tube=0.38)
+        _ring(scene, 26.0, (0.82, 0.84, 0.86, 1.0), (0, 0, 0.17), n=80, tube=0.45)
+        _ring(scene, 31.6, (0.88, 0.52, 0.18, 1.0), (0, 0, 0.17), n=80, tube=0.35)
+        # Subtle pad crosshairs (SpaceX LZ-1 aesthetic)
+        _box(scene, (22.0, 0.55, 0.03), (0.82, 0.84, 0.86, 1.0), (0.0, 0.0, 0.17))
+        _box(scene, (0.55, 22.0, 0.03), (0.82, 0.84, 0.86, 1.0), (0.0, 0.0, 0.17))
+        ents["ladder"] = []
         # 5.4 m airframe at ~450 m altitude would be a few pixels: enlarged 16x.
         # The display scale is anchored at the airframe's lowest point (computed
         # after scene.build below), otherwise the 16x body would sink ~39 m into
@@ -4119,69 +4335,59 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
                     "ph": j / 10.0,
                 }
             )
-        ents["trail"] = _trail(scene, 0.7, (0.22, 0.42, 0.70, 0.38))
-        # descent corridor: pad in the lower third, apex near the top
+        ents["trail"] = _trail(scene, 0.7, (0.98, 0.68, 0.34, 0.55), width=2.4)
+        # Closer dramatic landing camera; dynamically tracks downward in render()
         cam = scene.add_camera(
-            res=MAIN_RES, pos=(520, -520, 300), lookat=(0, 0, 200),
-            fov=_hfov_match(55, MAIN_RES), far=12000
+            res=MAIN_RES, pos=(360, -360, 180), lookat=(0, 0, 145),
+            fov=_hfov_match(48, MAIN_RES), far=12000
         )
         ents["close_cam"] = scene.add_camera(
             res=close_res, fov=_hfov_match(14, close_res), far=12000
         )
 
     elif task == "satellite":
-        # Recognizable bus: grey body + equipment compartments on the +/-z
-        # faces (up/down), sensor head on +x (front), nozzle on -x (rear),
-        # antenna on top, solar panels on +/-y with a light grid. Panels and
-        # details are rigidly attached to the bus: each stores (entity,
-        # local_pos, local_quat) and is posed per frame from the recorded
-        # quaternion. All geometry here is display-only (collision=False,
-        # scene never stepped) and only built when visualize.py is run.
-        # Realistic bus: gold MLI body, radiators, dish, antenna and two solar
-        # wings, all as one multi-material model in the bus frame. Only the
-        # engineering overlays (body triad, target triad, CMG axes, ghost) stay
-        # separate entities, then follow the recorded quaternion.
         ents["body"] = _model(scene, "comsat", _build_satellite())
         ents["attach"] = []
 
         def _attach(ent, pos, quat=(1.0, 0.0, 0.0, 0.0)):
             ents["attach"].append((ent, np.asarray(pos, float), tuple(quat)))
 
-        # body-frame triad (X red, Y green, Z blue) rotating with the bus
+        # Sleek body-frame triad needles (X red, Y green, Z blue)
         for d, col in (
-            ((1.0, 0.0, 0.0), (0.9, 0.25, 0.25, 0.95)),
-            ((0.0, 1.0, 0.0), (0.25, 0.8, 0.3, 0.95)),
-            ((0.0, 0.0, 1.0), (0.3, 0.5, 0.95, 0.95)),
+            ((1.0, 0.0, 0.0), (0.96, 0.30, 0.28, 0.95)),
+            ((0.0, 1.0, 0.0), (0.28, 0.90, 0.42, 0.95)),
+            ((0.0, 0.0, 1.0), (0.32, 0.62, 1.00, 0.95)),
         ):
-            _attach(_box(scene, (0.045, 0.045, 1.3), col), np.array(d) * 0.65, _quat_z_to(d))
-        # target-attitude triad (yellow), posed from the recorded target quat
+            _attach(_cyl(scene, 0.012, 1.15, col), np.array(d) * 0.58, _quat_z_to(d))
+        # Sleek target-attitude triad needles (amber gold)
         ents["triad_target"] = [
             (
-                _box(scene, (0.03, 0.03, 1.1), (0.95, 0.8, 0.2, 0.9)),
-                np.array(d) * 0.55,
+                _cyl(scene, 0.009, 1.00, (0.98, 0.82, 0.28, 0.88)),
+                np.array(d) * 0.50,
                 _quat_z_to(d),
             )
             for d in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
         ]
-        # red ghost box at the target attitude (legacy marker)
-        ents["goal"] = _box(scene, (0.8, 0.8, 0.8), (0.9, 0.25, 0.2, 0.3))
-        # one cyan cylinder per CMG, oriented along the instantaneous rotor
-        # momentum axis r_i(theta) (real gimbal state; no faked rotor spin)
+        # Clean wireframe target orientation cage (replaces clipping solid red cube)
+        cage_parts = []
+        h_c = 0.44
+        for s1 in (-h_c, h_c):
+            for s2 in (-h_c, h_c):
+                cage_parts.append(_m_cyl(0.008, 2 * h_c, (0.0, s1, s2), _rot((0, 1, 0), 90), n=10))
+                cage_parts.append(_m_cyl(0.008, 2 * h_c, (s1, 0.0, s2), _rot((1, 0, 0), 90), n=10))
+                cage_parts.append(_m_cyl(0.008, 2 * h_c, (s1, s2, 0.0), None, n=10))
+        ents["goal"] = _model(scene, "sat_target_cage", {"band": cage_parts})
         ga = extras["gimbal_axes"]
-        ents["cmg"] = [_cyl(scene, 0.035, 0.55, (0.2, 0.9, 0.95, 0.95)) for _ in ga]
-        # static star decoration (fixed positions, never moves); varied
-        # magnitudes read as depth instead of a uniform dot shell
+        ents["cmg"] = [_cyl(scene, 0.020, 0.48, (0.25, 0.92, 0.98, 0.95)) for _ in ga]
         rng = np.random.default_rng(3)
         for i, p in enumerate(rng.normal(size=(120, 3))):
             p = p / np.linalg.norm(p) * 22.0
             mag = float(rng.random())
             col = (1.0, 0.94, 0.84, 0.85) if i % 5 == 0 else (0.78, 0.86, 1.0, 0.8)
-            _marker(scene, 0.055 + 0.14 * mag * mag, col, p)
-        # FIXED oblique camera: never follows the tumbling body, so the bus
-        # stays clear and stable throughout the episode
+            _marker(scene, 0.045 + 0.10 * mag * mag, col, p)
         cam = scene.add_camera(
-            res=MAIN_RES, pos=(3.4, -3.4, 2.15), lookat=(0, 0, 0),
-            fov=_hfov_match(45, MAIN_RES), far=100
+            res=MAIN_RES, pos=(3.30, -3.30, 2.08), lookat=(0, 0, 0),
+            fov=_hfov_match(44, MAIN_RES), far=100
         )
         # The main camera is the fixed global attitude view; the close-up is a
         # second fixed camera closer to the bus so the CMG axes and body triad
@@ -4232,23 +4438,21 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
             _marker(scene, 0.09 + 0.16 * float(rng.random()) ** 2,
                     (0.80, 0.88, 1.0, 0.85), sp)
         ents["body"] = _model(scene, "smallsat", _build_smallsat())
-        ents["trail"] = _trail(scene, 0.22, (1.0, 0.65, 0.1, 1.0))
+        ents["trail"] = _trail(scene, 0.22, (1.0, 0.72, 0.20, 0.95), width=3.0)
         ents["plume"] = [
             _marker(scene, 0.10, (0.25, 0.85, 1.0, 0.85)) for _ in range(6)
         ]
-        # Live osculating prediction: dotted violet ellipse + moving apsides.
-        # This is recomputed from the recorded r/v state, not propagated with a
-        # second simulation and not fitted to the already-flown trajectory.
+        # Smooth dashed glowing magenta osculating prediction ribbon (replaces beaded spheres)
         pred0 = _orbit_elements(first, o["mu"])
-        ents["prediction"] = [
-            _marker(scene, 0.15, (0.98, 0.30, 0.90, 1.0), pt)
-            for pt in pred0["points"]
-        ]
+        ents["prediction"] = _trail(
+            scene, 0.15, (0.98, 0.36, 0.90, 0.82), width=2.0, glow=True, fade=False, dashed=True
+        )
+        ents["prediction"]["points"] = list(pred0["points"]) + [pred0["points"][0]]
         ents["pred_peri"] = _marker(
-            scene, 0.25, (0.95, 0.35, 0.78, 1.0), pred0["peri"]
+            scene, 0.22, (0.95, 0.35, 0.78, 1.0), pred0["peri"]
         )
         ents["pred_apo"] = _marker(
-            scene, 0.25, (0.68, 0.48, 0.98, 1.0), pred0["apo"]
+            scene, 0.22, (0.68, 0.48, 0.98, 1.0), pred0["apo"]
         )
         # fixed camera centered on Earth, tilted ~45 deg off the orbital
         # plane so the ellipse shape stays visible for the whole episode
@@ -4317,16 +4521,14 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
         )
         # dashed line of sight: reads the closing geometry at km range
         ents["los"] = [_marker(scene, 11.0, (1.0, 0.42, 0.32, 0.85)) for _ in range(30)]
-        # light warm smoke: a dark grey trail vanished against the storm plate
-        ents["trail"] = _trail(scene, 14.0, (0.76, 0.74, 0.70, 0.55))
+        # light warm smoke ribbon: crisp and visible against the storm sky
+        ents["trail"] = _trail(scene, 14.0, (0.86, 0.84, 0.80, 0.72), width=3.4)
         mid0 = 0.5 * (np.asarray(p0) + np.asarray(first["tgt"]))
-        # Pan the look-at point along the engagement line (+x) so the pair sits
-        # left of the bottom-right inset window for the whole approach.
         cam = scene.add_camera(
             res=MAIN_RES,
-            pos=tuple(mid0 + np.array((0.0, -4500.0, 1300.0))),
+            pos=tuple(mid0 + np.array((0.0, -3300.0, 960.0))),
             lookat=tuple(mid0),
-            fov=_hfov_match(50, MAIN_RES),
+            fov=_hfov_match(48, MAIN_RES),
             far=20000,
         )
         ents["close_cam"] = scene.add_camera(
@@ -4406,7 +4608,7 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
                     else (0.60 + 0.80 * float(rng.random()) ** 2),
                     (0.82, 0.90, 1.0, 0.78), sp)
         ents["trail"] = _trail(
-            scene, 2.0 if big else 0.35, (1.0, 0.6, 0.1, 0.9)
+            scene, 2.0 if big else 0.35, (1.0, 0.72, 0.22, 0.92), width=3.0
         )
         if extras.get("keep_out"):
             ents["keep_out"] = _marker(scene, extras["keep_out"], (0.9, 0.2, 0.2, 0.12))
@@ -4471,7 +4673,7 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
             side /= np.linalg.norm(side)
             view = 0.82 * side + 0.45 * np.array((0.0, 0.0, 1.0)) + 0.20 * u
             view /= np.linalg.norm(view)
-            cam_pos = 46.0 * view
+            cam_pos = 34.0 * view
             look = (0.0, 0.0, 0.0)
         cam = scene.add_camera(
             res=MAIN_RES, pos=tuple(cam_pos), lookat=look,
@@ -4566,9 +4768,67 @@ def _telemetry(task, frames, dt):
             "speed_unit": speed_unit}
 
 
-def render(task, frames, extras, out_path, fps, closeup=False):
-    global _CLOSEUP_ONLY, _PLUME, _CONTACT_SHADOW
+def _write_mp4(out_path, rgb_frames, fps):
+    """Stream RGB frames directly to ffmpeg with explicit DEVNULL stdio.
+
+    Avoids Windows `[WinError 6] Invalid handle` when Genesis closes/alters
+    inherited stderr handles before `imageio_ffmpeg` spawns subprocesses.
+    """
+    import subprocess  # noqa: E402
+    import imageio_ffmpeg  # noqa: E402
+
+    if not rgb_frames:
+        return
+    h, w = rgb_frames[0].shape[:2]
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-f", "rawvideo",
+        "-vcodec", "rawvideo",
+        "-s", f"{w}x{h}",
+        "-pix_fmt", "rgb24",
+        "-r", str(fps),
+        "-i", "-",
+        "-an",
+        "-vcodec", "libx264",
+        "-crf", "18",
+        "-preset", "medium",
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        str(out_path),
+    ]
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        for fr in rgb_frames:
+            proc.stdin.write(np.ascontiguousarray(fr, dtype=np.uint8).tobytes())
+    finally:
+        proc.stdin.close()
+        ret = proc.wait()
+    if ret != 0:
+        raise RuntimeError(f"ffmpeg exited with code {ret} writing {out_path}")
+
+
+def _save_poster(poster_path, rgb_frames, frac=0.62):
+    """Save a sharp representative JPEG poster frame from the rendered episode."""
+    if not rgb_frames or poster_path is None:
+        return
+    from PIL import Image  # noqa: E402
+
+    idx = int(np.clip(round((len(rgb_frames) - 1) * frac), 0, len(rgb_frames) - 1))
+    poster_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(rgb_frames[idx]).save(str(poster_path), quality=92, optimize=True)
+
+
+def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None):
+    global _CLOSEUP_ONLY, _PLUME, _CONTACT_SHADOW, _RENDER_FPS
     _CLOSEUP_ONLY = closeup
+    _RENDER_FPS = int(fps)
     if task in ("docking", "rendezvous"):
         # The env records no target attitude: success is simply |p| < pos_goal
         # around the station centre, so the chaser can arrive from any side (and
@@ -4735,10 +4995,11 @@ def render(task, frames, extras, out_path, fps, closeup=False):
                 "transfer": 3.0,
             }.get(task, 0.0)
             if _CLOSEUP_ONLY and task in ("rocket", "missile"):
-                # the narrow close-up frame turns the wide-view trail into a
-                # column of floating beads above the vehicle: park it
-                for m in trail:
-                    m.set_pos(tuple(HIDDEN))
+                if isinstance(trail, dict):
+                    trail["points"] = []
+                else:
+                    for m in trail:
+                        m.set_pos(tuple(HIDDEN))
             else:
                 _update_trail(
                     trail, path, clearance=clearance,
@@ -4757,8 +5018,8 @@ def render(task, frames, extras, out_path, fps, closeup=False):
             if pan_quad is not None:
                 mid = pan_quad[fi]
                 cam.set_pose(
-                    pos=tuple(mid + np.array((4.6, -6.6, 4.2))),
-                    lookat=tuple(mid + np.array((0.0, 0.0, 1.3))),
+                    pos=tuple(mid + np.array((3.4, -4.9, 3.1))),
+                    lookat=tuple(mid + np.array((0.0, 0.0, 1.1))),
                     up=WORLD_UP,
                 )
             yaw, pitch, dist = math.radians(30.0), math.radians(-30.0), 1.95
@@ -4962,6 +5223,18 @@ def render(task, frames, extras, out_path, fps, closeup=False):
                     lookat=tuple(pan_look[fi]),
                     up=WORLD_UP,
                 )
+            elif task == "rocket":
+                # Smoothly lower camera pitch & stand-off as the booster nears the pad
+                bz = float(p[2])
+                t_low = float(np.clip(bz / 380.0, 0.0, 1.0))
+                dist_xy = 215.0 + 165.0 * t_low
+                cam_z = 52.0 + 135.0 * t_low
+                look_z = 38.0 + 0.55 * bz
+                cam.set_pose(
+                    pos=(dist_xy, -dist_xy, cam_z),
+                    lookat=(p[0] * 0.35, p[1] * 0.35, look_z),
+                    up=WORLD_UP,
+                )
             png = _main_render(cam)
             scale = {"fixedwing": 10, "quadplane": 10, "rocket": 16}[task]
             # follow the DISPLAYED body (rocket's scaled airframe is lifted so
@@ -5109,8 +5382,11 @@ def render(task, frames, extras, out_path, fps, closeup=False):
             # fixed camera on the central body: following the spacecraft would
             # hide the orbit shape; the full trajectory must stay in frame
             orb = _orbit_elements(f, extras["orbit"]["mu"])
-            for marker, pt in zip(ents["prediction"], orb["points"]):
-                marker.set_pos(tuple(map(float, pt)))
+            if isinstance(ents["prediction"], dict):
+                ents["prediction"]["points"] = list(orb["points"]) + [orb["points"][0]]
+            else:
+                for marker, pt in zip(ents["prediction"], orb["points"]):
+                    marker.set_pos(tuple(map(float, pt)))
             ents["pred_peri"].set_pos(tuple(map(float, orb["peri"])))
             ents["pred_apo"].set_pos(tuple(map(float, orb["apo"])))
             _update_thruster(ents["plume"], p, f["action"], spacing=0.42)
@@ -5267,16 +5543,17 @@ def render(task, frames, extras, out_path, fps, closeup=False):
             _follow(cam, p, (-9, -9, 5))
             rgb_frames.append(_main_render(cam))
     scene.destroy()
-    import imageio  # noqa: E402
-
-    imageio.mimsave(
-        out_path,
-        rgb_frames,
-        fps=fps,
-        codec="libx264",
-        quality=8,
-        macro_block_size=1,  # keep the native 1440x810 frames unstretched
-    )
+    _write_mp4(out_path, rgb_frames, fps)
+    if poster_path is not None:
+        poster_frac = {
+            "rocket": 0.34,
+            "docking": 0.72,
+            "rendezvous": 0.85,
+            "missile": 0.76,
+            "satellite": 0.28,
+            "transfer": 0.58,
+        }.get(task, 0.50)
+        _save_poster(poster_path, rgb_frames, frac=poster_frac)
     _CLOSEUP_ONLY = False
 
 
@@ -5311,6 +5588,24 @@ def main():
         help="render only the close-up camera at native 960x540 "
         "(for the standalone close-up showcase replays)",
     )
+    parser.add_argument(
+        "--poster",
+        type=Path,
+        default=None,
+        help="optional JPEG poster output path extracted from the rendered video",
+    )
+    parser.add_argument(
+        "--also-closeup",
+        type=Path,
+        default=None,
+        help="also render a standalone close-up mp4 from the same recorded episode",
+    )
+    parser.add_argument(
+        "--also-closeup-poster",
+        type=Path,
+        default=None,
+        help="optional JPEG poster path for --also-closeup",
+    )
     args = parser.parse_args()
 
     out = args.out or Path(__file__).resolve().parent.parent / "results" / args.vehicle / (
@@ -5336,8 +5631,20 @@ def main():
         idx = np.linspace(0, len(frames) - 1, args.clip_frames).round().astype(int)
         frames = [frames[i] for i in idx]
 
-    render(args.vehicle, frames, extras, out, args.fps, closeup=args.closeup)
+    render(args.vehicle, frames, extras, out, args.fps, closeup=args.closeup, poster_path=args.poster)
     print(f"{args.vehicle}: recorded {len(frames)} agent steps -> {out}")
+    if args.also_closeup is not None:
+        args.also_closeup.parent.mkdir(parents=True, exist_ok=True)
+        render(
+            args.vehicle,
+            frames,
+            extras,
+            args.also_closeup,
+            args.fps,
+            closeup=True,
+            poster_path=args.also_closeup_poster,
+        )
+        print(f"{args.vehicle} (close-up): {len(frames)} steps -> {args.also_closeup}")
 
 
 if __name__ == "__main__":
