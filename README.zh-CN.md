@@ -64,7 +64,7 @@ python scripts/plot_diagnostics.py quadx --pdf   # 生成 3D 轨迹 + GNC 诊断
   </tr>
   <tr>
     <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/satellite.jpg" alt="Satellite Attitude 高清 PBR 回放"></a><br><sub><b>Satellite Attitude (CMG)</b> · 金色皱褶 MLI 隔热膜、线框目标姿态笼与 STK 姿态球</sub></td>
-    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/showcase/diagnostics/"><img src="showcase/diagnostics/rocket/diagnostics.png" alt="Rocket GNC 3D 诊断图"></a><br><sub><b>3D + GNC 五联诊断图</b> · 论文级矢量图与 <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/showcase/diagnostics/">10 环境交互总览画廊 ↗</a></sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/diagnostics/rocket/diagnostics.png" alt="Rocket GNC 3D 诊断图"></a><br><sub><b>3D + GNC 五联诊断图</b> · 论文级矢量图与单页弹窗 3D 交互遥测</sub></td>
   </tr>
 </table>
 

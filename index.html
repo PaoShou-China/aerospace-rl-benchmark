@@ -186,8 +186,8 @@
 
   /* ---------- sections ---------- */
   .section{padding:var(--space-6) 0}
-  #tasks,#design,#start{background:var(--bg-alt);border-top:1px solid var(--line-soft)}
-  #diagnostics,#baselines,#acknowledgments{background:var(--bg);border-top:1px solid var(--line-soft)}
+  #tasks,#baselines,#acknowledgments{background:var(--bg-alt);border-top:1px solid var(--line-soft)}
+  #design,#start{background:var(--bg);border-top:1px solid var(--line-soft)}
   .kicker{
     font-family:var(--sans);font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;
     color:var(--cyan);margin:0 0 14px;
@@ -259,54 +259,41 @@
   .spec{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);margin:auto 0 0;padding-top:14px;letter-spacing:.01em}
   .spec span{white-space:nowrap}
   .spec span + span::before{content:" · ";color:rgba(103,215,242,.32)}
-  .task-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft)}
+  .task-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line-soft)}
   .pill-btn{
-    display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:5px;
+    display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:5px;
     border:1px solid var(--line);background:#f8fafc;color:var(--ink);
     font:inherit;font-size:12px;font-weight:600;line-height:1.2;cursor:pointer;
     transition:border-color .18s ease,background .18s ease,color .18s ease;
   }
   .pill-btn:hover{border-color:var(--cyan);background:#eaf2fa;color:var(--cyan-bright);text-decoration:none}
-  .pill-btn.primary{background:var(--cyan);border-color:var(--cyan);color:#fff}
-  .pill-btn.primary:hover{background:var(--cyan-bright);border-color:var(--cyan-bright);color:#fff}
 
-  /* ---------- interactive diagnostics explorer ---------- */
-  .diag-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;margin-bottom:18px}
-  .diag-tabs{display:flex;flex-wrap:wrap;gap:7px}
-  .diag-tab{
-    appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink-2);
-    font:inherit;font-size:12.5px;font-weight:600;padding:7px 13px;border-radius:999px;cursor:pointer;
-    transition:all .16s ease;
+  /* ---------- single-page diagnostics modal ---------- */
+  .diag-modal{
+    width:min(1260px,94vw);max-height:90vh;display:flex;flex-direction:column;
+    background:#0b1120;border:1px solid #334155;border-radius:10px;overflow:hidden;
+    box-shadow:0 24px 80px rgba(0,0,0,.65);
   }
-  .diag-tab:hover{border-color:var(--cyan);color:var(--cyan-bright)}
-  .diag-tab.active{background:var(--cyan);border-color:var(--cyan);color:#fff}
-  .diag-mode{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff}
-  .diag-mode button{
-    appearance:none;border:0;background:transparent;color:var(--ink-2);
-    font:inherit;font-size:12px;font-weight:600;padding:7px 13px;cursor:pointer;
-  }
-  .diag-mode button + button{border-left:1px solid var(--line)}
-  .diag-mode button.active{background:#003f7d;color:#fff}
-  .diag-stage{
-    background:#0b1120;border:1px solid var(--line);border-radius:var(--radius-l);
-    overflow:hidden;box-shadow:0 12px 32px rgba(0,54,110,.09);
-  }
-  .diag-stage-bar{
+  .diag-modal-bar{
     display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
-    padding:12px 18px;background:#0f172a;border-bottom:1px solid #1e293b;color:#e2e8f0;font-size:13px;
+    padding:12px 18px;background:#0f172a;border-bottom:1px solid #1e293b;color:#f8fafc;font-size:14px;
   }
-  .diag-stage-bar strong{color:#fff;font-weight:600}
-  .diag-stage-links{display:flex;align-items:center;gap:10px}
-  .diag-stage-links a{
-    color:#38bdf8;font-size:12px;font-weight:600;padding:4px 10px;border-radius:5px;
-    border:1px solid rgba(56,189,248,.35);
+  .diag-modal-controls{display:flex;align-items:center;gap:10px}
+  .diag-mode{display:inline-flex;border:1px solid #334155;border-radius:6px;overflow:hidden;background:#0b1120}
+  .diag-mode button{
+    appearance:none;border:0;background:transparent;color:#cbd5e1;
+    font:inherit;font-size:12px;font-weight:600;padding:6px 12px;cursor:pointer;
   }
-  .diag-stage-links a:hover{background:rgba(56,189,248,.12);text-decoration:none}
-  .diag-img-wrap{background:#f8fafc;cursor:zoom-in}
-  .diag-img-wrap img{width:100%;height:auto;display:block}
-  .diag-iframe-wrap{display:none;width:100%;height:820px;background:#0b1120}
-  .diag-iframe-wrap iframe{width:100%;height:100%;border:0;display:block}
-  @media (max-width:760px){.diag-iframe-wrap{height:580px}}
+  .diag-mode button + button{border-left:1px solid #334155}
+  .diag-mode button.active{background:#00549d;color:#fff}
+  .diag-modal-close{
+    appearance:none;border:1px solid rgba(238,244,248,.32);background:transparent;
+    color:#e2e8f0;border-radius:5px;padding:6px 11px;font:inherit;font-size:12px;cursor:pointer;
+  }
+  .diag-modal-close:hover{background:rgba(255,255,255,.1)}
+  .diag-modal-body{overflow:auto;background:#0b1120}
+  .diag-modal-body img{display:block;width:100%;height:auto;background:#f8fafc}
+  .diag-modal-body iframe{display:none;width:100%;height:78vh;border:0;background:#0b1120}
 
   /* ---------- code copy button ---------- */
   .code-wrap{position:relative}
@@ -435,7 +422,6 @@
     </a>
     <nav class="nav" id="site-nav" aria-label="Main navigation" data-i18n-aria="nav.label">
       <a href="#tasks" data-i18n="nav.tasks">Tasks</a>
-      <a href="#diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
       <a href="#design" data-i18n="nav.design">Design</a>
       <a href="#baselines" data-i18n="nav.baselines">Baselines</a>
       <a href="#start" data-i18n="nav.start">Quick start</a>
@@ -469,7 +455,6 @@
         <p class="lede" data-i18n="hero.lede">A lightweight reinforcement-learning benchmark built on batched device tensors: six atmospheric vehicles and four spacecraft missions, each paired with a classical GNC baseline that speaks the same action language.</p>
         <div class="cta">
           <a class="btn" href="#start" data-i18n="hero.cta1">Get started</a>
-          <a class="btn ghost" href="#diagnostics" data-i18n="hero.ctaDiag">3D Diagnostics</a>
           <a class="btn ghost" href="https://github.com/PaoShou-China/aerospace-rl-benchmark" target="_blank" rel="noopener" data-i18n="hero.cta2">GitHub repository</a>
         </div>
         <div class="hero-stats" aria-label="Benchmark highlights">
@@ -511,8 +496,7 @@
             <p class="desc" data-i18n="task.quadx.desc">Crazyflie-scale quadrotor capturing four waypoints inside a 5 m dome.</p>
             <p class="spec" data-i18n="task.quadx.spec"><span>obs 37</span> <span>act 4</span> <span>40 Hz</span> <span>800 steps / 20 s</span></p>
             <div class="task-actions">
-              <button class="pill-btn diag-preview" type="button" data-img="showcase/diagnostics/quadx/diagnostics.png" data-title="QuadX-Waypoints" data-i18n="task.btnPlot">GNC Plot</button>
-              <a class="pill-btn primary" href="showcase/diagnostics/quadx/diagnostics.html" target="_blank" rel="noopener" data-i18n="task.btn3d">3D Telemetry ↗</a>
+              <button class="pill-btn diag-open" type="button" data-task-id="quadx" data-title="QuadX-Waypoints" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
           </div>
         </article>
@@ -531,8 +515,7 @@
             <p class="desc" data-i18n="task.quadx_track.desc">Ground-target tracking with a geometric camera; success needs 85% visibility without a crash.</p>
             <p class="spec" data-i18n="task.quadx_track.spec"><span>obs 25</span> <span>act 4</span> <span>40 Hz</span> <span>1200 steps / 30 s</span></p>
             <div class="task-actions">
-              <button class="pill-btn diag-preview" type="button" data-img="showcase/diagnostics/quadx_track/diagnostics.png" data-title="QuadX-Track" data-i18n="task.btnPlot">GNC Plot</button>
-              <a class="pill-btn primary" href="showcase/diagnostics/quadx_track/diagnostics.html" target="_blank" rel="noopener" data-i18n="task.btn3d">3D Telemetry ↗</a>
+              <button class="pill-btn diag-open" type="button" data-task-id="quadx_track" data-title="QuadX-Track" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
           </div>
         </article>
@@ -551,8 +534,7 @@
             <p class="desc" data-i18n="task.fixedwing.desc">2.35 kg UAV with blade-element aerodynamics, capturing four waypoints across a 20–65 m shell.</p>
             <p class="spec" data-i18n="task.fixedwing.spec"><span>obs 39</span> <span>act 4</span> <span>30 Hz</span> <span>3600 steps / 120 s</span></p>
             <div class="task-actions">
-              <button class="pill-btn diag-preview" type="button" data-img="showcase/diagnostics/fixedwing/diagnostics.png" data-title="Fixedwing-Waypoints" data-i18n="task.btnPlot">GNC Plot</button>
-              <a class="pill-btn primary" href="showcase/diagnostics/fixedwing/diagnostics.html" target="_blank" rel="noopener" data-i18n="task.btn3d">3D Telemetry ↗</a>
+              <button class="pill-btn diag-open" type="button" data-task-id="fixedwing" data-title="Fixedwing-Waypoints" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
           </div>
         </article>
@@ -571,8 +553,7 @@
             <p class="desc" data-i18n="task.quadplane.desc">Four rotors, fixed-wing surfaces and a forward pusher, with a natural rotor-to-aero authority transition.</p>
             <p class="spec" data-i18n="task.quadplane.spec"><span>obs 47</span> <span>act 8</span> <span>40 Hz</span> <span>1200 steps / 30 s</span></p>
             <div class="task-actions">
-              <button class="pill-btn diag-preview" type="button" data-img="showcase/diagnostics/quadplane/diagnostics.png" data-title="Quadplane-VTOL" data-i18n="task.btnPlot">GNC Plot</button>
-              <a class="pill-btn primary" href="showcase/diagnostics/quadplane/diagnostics.html" target="_blank" rel="noopener" data-i18n="task.btn3d">3D Telemetry ↗</a>
+              <button class="pill-btn diag-open" type="button" data-task-id="quadplane" data-title="Quadplane-VTOL" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
           </div>
         </article>
@@ -591,8 +572,7 @@
             <p class="desc" data-i18n="task.rocket.desc">F9-class booster landing under grid-fin and gimbal control; benchmark v2 asks for two settled seconds on the pad.</p>
             <p class="spec" data-i18n="task.rocket.spec"><span>obs 30</span> <span>act 7</span> <span>40 Hz</span> <span>1200 steps / 30 s</span></p>
             <div class="task-actions">
-              <button class="pill-btn diag-preview" type="button" data-img="showcase/diagnostics/rocket/diagnostics.png" data-title="Rocket-Landing" data-i18n="task.btnPlot">GNC Plot</button>
-              <a class="pill-btn primary" href="showcase/diagnostics/rocket/diagnostics.html" target="_blank" rel="noopener" data-i18n="task.btn3d">3D Telemetry ↗</a>
+              <button class="pill-btn diag-open" type="button" data-task-id="rocket" data-title="Rocket-Landing" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
           </div>
         </article>
@@ -611,8 +591,7 @@
             <p class="desc" data-i18n="task.missile.desc">6-DOF tail-controlled missile intercepting a kinematic manoeuvring target with a proximity fuse.</p>
             <p class="spec" data-i18n="task.missile.spec"><span>obs 34</span> <span>act 3</span> <span>60 Hz</span> <span>900 steps / 15 s</span></p>
             <div class="task-actions">
-              <button class="pill-btn diag-preview" type="button" data-img="showcase/diagnostics/missile/diagnostics.png" data-title="Missile-Intercept" data-i18n="task.btnPlot">GNC Plot</button>
-              <a class="pill-btn primary" href="showcase/diagnostics/missile/diagnostics.html" target="_blank" rel="noopener" data-i18n="task.btn3d">3D Telemetry ↗</a>
+              <button class="pill-btn diag-open" type="button" data-task-id="missile" data-title="Missile-Intercept" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
           </div>
         </article>
@@ -635,8 +614,7 @@
             <p class="desc" data-i18n="task.satellite.desc">Attitude control with 4 control moment gyros and a singularity-aware allocator.</p>
             <p class="spec" data-i18n="task.satellite.spec"><span>obs 26</span> <span>act 4</span> <span>40 Hz</span> <span>1200 steps / 30 s</span></p>
             <div class="task-actions">
-              <button class="pill-btn diag-preview" type="button" data-img="showcase/diagnostics/satellite/diagnostics.png" data-title="Satellite Attitude" data-i18n="task.btnPlot">GNC Plot</button>
-              <a class="pill-btn primary" href="showcase/diagnostics/satellite/diagnostics.html" target="_blank" rel="noopener" data-i18n="task.btn3d">3D Telemetry ↗</a>
+              <button class="pill-btn diag-open" type="button" data-task-id="satellite" data-title="Satellite Attitude" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
           </div>
         </article>
@@ -655,8 +633,7 @@
             <p class="desc" data-i18n="task.transfer.desc">Perigee raising with 10 mN electric propulsion; 166 steps cover roughly five revolutions.</p>
             <p class="spec" data-i18n="task.transfer.spec"><span>obs 8</span> <span>act 3</span> <span>300 s / step</span> <span>166 steps</span></p>
             <div class="task-actions">
-              <button class="pill-btn diag-preview" type="button" data-img="showcase/diagnostics/transfer/diagnostics.png" data-title="Low-Thrust Transfer" data-i18n="task.btnPlot">GNC Plot</button>
-              <a class="pill-btn primary" href="showcase/diagnostics/transfer/diagnostics.html" target="_blank" rel="noopener" data-i18n="task.btn3d">3D Telemetry ↗</a>
+              <button class="pill-btn diag-open" type="button" data-task-id="transfer" data-title="Low-Thrust Transfer" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
           </div>
         </article>
@@ -675,8 +652,7 @@
             <p class="desc" data-i18n="task.docking.desc">CWH final approach from 60–120 m with fuel derating and a safety shield.</p>
             <p class="spec" data-i18n="task.docking.spec"><span>obs 6</span> <span>act 3</span> <span>1 s / step</span> <span>500 steps / 8.3 min</span></p>
             <div class="task-actions">
-              <button class="pill-btn diag-preview" type="button" data-img="showcase/diagnostics/docking/diagnostics.png" data-title="Space Docking" data-i18n="task.btnPlot">GNC Plot</button>
-              <a class="pill-btn primary" href="showcase/diagnostics/docking/diagnostics.html" target="_blank" rel="noopener" data-i18n="task.btn3d">3D Telemetry ↗</a>
+              <button class="pill-btn diag-open" type="button" data-task-id="docking" data-title="Space Docking" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
           </div>
         </article>
@@ -695,8 +671,7 @@
             <p class="desc" data-i18n="task.rendezvous.desc">CWH approach from 1000–1500 m while respecting a 5 m keep-out sphere.</p>
             <p class="spec" data-i18n="task.rendezvous.spec"><span>obs 6</span> <span>act 3</span> <span>1 s / step</span> <span>1000 steps / 16.7 min</span></p>
             <div class="task-actions">
-              <button class="pill-btn diag-preview" type="button" data-img="showcase/diagnostics/rendezvous/diagnostics.png" data-title="Space Rendezvous" data-i18n="task.btnPlot">GNC Plot</button>
-              <a class="pill-btn primary" href="showcase/diagnostics/rendezvous/diagnostics.html" target="_blank" rel="noopener" data-i18n="task.btn3d">3D Telemetry ↗</a>
+              <button class="pill-btn diag-open" type="button" data-task-id="rendezvous" data-title="Space Rendezvous" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
           </div>
         </article>
@@ -747,53 +722,10 @@
     </div>
   </section>
 
-  <section class="section" id="diagnostics">
-    <div class="wrap">
-      <div class="sec-head">
-        <p class="kicker">02 / <span data-i18n="nav.diagnostics">Diagnostics</span></p>
-        <h2 data-i18n="diag.title">3D trajectories &amp; GNC telemetry</h2>
-        <p class="sec-intro" data-i18n="diag.intro">Inspect every environment beyond video replays: 3D flight paths, orbits and attitude spheres paired with task-specific success thresholds, named actuator saturation monitors and control smoothness (<code>||Δu||₂</code>).</p>
-      </div>
-      <div class="diag-toolbar">
-        <div class="diag-tabs" id="diag-tabs" role="tablist" aria-label="Environment diagnostics">
-          <button type="button" class="diag-tab active" data-task="quadx">QuadX</button>
-          <button type="button" class="diag-tab" data-task="quadx_track">QuadX-Track</button>
-          <button type="button" class="diag-tab" data-task="fixedwing">Fixedwing</button>
-          <button type="button" class="diag-tab" data-task="quadplane">Quadplane</button>
-          <button type="button" class="diag-tab" data-task="rocket">Rocket</button>
-          <button type="button" class="diag-tab" data-task="missile">Missile</button>
-          <button type="button" class="diag-tab" data-task="satellite">Satellite</button>
-          <button type="button" class="diag-tab" data-task="transfer">Transfer</button>
-          <button type="button" class="diag-tab" data-task="docking">Docking</button>
-          <button type="button" class="diag-tab" data-task="rendezvous">Rendezvous</button>
-        </div>
-        <div class="diag-mode" role="group">
-          <button type="button" class="active" data-mode="png" data-i18n="diag.modePng">GNC Figure</button>
-          <button type="button" data-mode="html" data-i18n="diag.mode3d">Interactive 3D</button>
-        </div>
-      </div>
-      <div class="diag-stage">
-        <div class="diag-stage-bar">
-          <div><strong id="diag-active-title">QuadX-Waypoints</strong> · <span id="diag-active-sub" data-i18n="diag.subHint">Click figure to zoom or switch to Interactive 3D</span></div>
-          <div class="diag-stage-links">
-            <a id="diag-open-html" href="showcase/diagnostics/quadx/diagnostics.html" target="_blank" rel="noopener" data-i18n="diag.open3d">Open 3D Fullscreen ↗</a>
-            <a href="showcase/diagnostics/index.html" target="_blank" rel="noopener" data-i18n="diag.openGallery">All 10 Gallery ↗</a>
-          </div>
-        </div>
-        <div class="diag-img-wrap" id="diag-img-wrap">
-          <img id="diag-img" src="showcase/diagnostics/quadx/diagnostics.png" alt="QuadX-Waypoints GNC diagnostics" loading="lazy">
-        </div>
-        <div class="diag-iframe-wrap" id="diag-iframe-wrap">
-          <iframe id="diag-iframe" title="Interactive 3D GNC Dashboard"></iframe>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <section class="section" id="design">
     <div class="wrap">
       <div class="sec-head">
-        <p class="kicker">03 / <span data-i18n="nav.design">Design</span></p>
+        <p class="kicker">02 / <span data-i18n="nav.design">Design</span></p>
         <h2 data-i18n="design.title">A kernel, not a wrapper</h2>
         <p class="sec-intro" data-i18n="design.intro">Rewards, resets and RNG are masked tensor kernels on a single device; the six atmospheric tasks use the Genesis rigid-body backend. Inactive replicas are frozen, consume no random numbers, and never enter a per-replica Python loop.</p>
       </div>
@@ -829,7 +761,7 @@
   <section class="section" id="baselines">
     <div class="wrap">
       <div class="sec-head">
-        <p class="kicker">04 / <span data-i18n="nav.baselines">Baselines</span></p>
+        <p class="kicker">03 / <span data-i18n="nav.baselines">Baselines</span></p>
         <h2 data-i18n="baselines.title">Reference points, not a leaderboard</h2>
         <p class="sec-intro" data-i18n="baselines.intro">Each task ships one default classical controller, evaluated on the same environment, reward and success criterion as the learned policy. Replica counts, seeds and windows come from the recorded <code>results/&lt;task&gt;/baseline.json</code> artifacts.</p>
       </div>
@@ -869,7 +801,7 @@
   <section class="section" id="start">
     <div class="wrap">
       <div class="sec-head">
-        <p class="kicker">05 / <span data-i18n="nav.start">Quick start</span></p>
+        <p class="kicker">04 / <span data-i18n="nav.start">Quick start</span></p>
         <h2 data-i18n="start.title">Run one task in a few commands</h2>
         <p class="sec-intro" data-i18n="start.intro">Training entries are self-contained: constants live in the file and there are no CLI arguments. Evaluation and baseline scripts restore the recorded configuration.</p>
       </div>
@@ -910,7 +842,7 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
   <section class="section" id="acknowledgments">
     <div class="wrap">
       <div class="sec-head">
-        <p class="kicker">06 / <span data-i18n="nav.ack">Acknowledgments</span></p>
+        <p class="kicker">05 / <span data-i18n="nav.ack">Acknowledgments</span></p>
         <h2 data-i18n="ack.title">Thanks</h2>
       </div>
       <aside class="ack-feature" aria-label="Baidu Famou acknowledgment"><div><p class="kicker" data-i18n="ack.famouLabel">Special thanks</p><h3><a href="https://cloud.baidu.com/product/famou.html" target="_blank" rel="noopener" data-i18n="ack.famouName">Baidu Famou</a></h3><p data-i18n="ack.famouThanks">With special thanks to Baidu Famou.</p></div><a class="btn" href="https://cloud.baidu.com/product/famou.html" target="_blank" rel="noopener" data-i18n="ack.famouLink">Official website ↗</a></aside>
@@ -975,20 +907,16 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
   const I18N = {
     en: {
       "skip": "Skip to content",
-      "nav.tasks": "Tasks", "nav.diagnostics": "Diagnostics", "nav.design": "Design", "nav.baselines": "Baselines",
+      "nav.tasks": "Tasks", "nav.design": "Design", "nav.baselines": "Baselines",
       "nav.start": "Quick start", "nav.ack": "Acknowledgments",
       "nav.label": "Main navigation",
       "hero.eyebrow": "Aerospace control · reinforcement learning",
       "hero.title1": "Ten aerospace tasks.",
       "hero.title2": "One tensor interface.",
       "hero.lede": "A lightweight reinforcement-learning benchmark built on batched device tensors: six atmospheric vehicles and four spacecraft missions, each paired with a classical GNC baseline that speaks the same action language.",
-      "hero.cta1": "Get started", "hero.ctaDiag": "3D Diagnostics", "hero.cta2": "GitHub repository",
-      "task.btnPlot": "GNC Plot", "task.btn3d": "3D Telemetry ↗",
-      "diag.title": "3D trajectories & GNC telemetry",
-      "diag.intro": "Inspect every environment beyond video replays: 3D flight paths, orbits and attitude spheres paired with task-specific success thresholds, named actuator saturation monitors and control smoothness (<code>||Δu||₂</code>).",
+      "hero.cta1": "Get started", "hero.cta2": "GitHub repository",
+      "task.btnDiag": "3D & GNC Diagnostics",
       "diag.modePng": "GNC Figure", "diag.mode3d": "Interactive 3D",
-      "diag.subHint": "Click figure to zoom or switch to Interactive 3D",
-      "diag.open3d": "Open 3D Fullscreen ↗", "diag.openGallery": "All 10 Gallery ↗",
       "code.diag": "# 3D trajectory & GNC diagnostic plots (+ interactive HTML)",
       "code.copy": "Copy", "code.copied": "Copied ✓",
       "hero.meta": "10 tasks · 6 atmospheric · 4 spacecraft · no Gym wrapper",
@@ -1103,20 +1031,16 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
     },
     zh: {
       "skip": "跳到正文",
-      "nav.tasks": "任务", "nav.diagnostics": "诊断视图", "nav.design": "设计", "nav.baselines": "基线",
+      "nav.tasks": "任务", "nav.design": "设计", "nav.baselines": "基线",
       "nav.start": "快速开始", "nav.ack": "致谢",
       "nav.label": "主导航",
       "hero.eyebrow": "航空航天控制 · 强化学习",
       "hero.title1": "十个飞行任务，",
       "hero.title2": "同一张量接口。",
       "hero.lede": "面向航空航天控制的轻量强化学习基准：6 个大气飞行任务与 4 个航天器任务，全部运行在同一设备上的批量张量内核；每个任务都配有同动作约定的经典 GNC 基线。",
-      "hero.cta1": "快速开始", "hero.ctaDiag": "3D 诊断面板", "hero.cta2": "GitHub 仓库",
-      "task.btnPlot": "GNC 诊断图", "task.btn3d": "3D 交互面板 ↗",
-      "diag.title": "三维轨迹与 GNC 遥测诊断",
-      "diag.intro": "超越离线视频回放，深入审视全部 10 个环境：三维飞行/轨道轨迹与姿态球，搭配任务专属达标阈值线、具名执行器饱和监测与控制平滑度（<code>||Δu||₂</code>）。",
+      "hero.cta1": "快速开始", "hero.cta2": "GitHub 仓库",
+      "task.btnDiag": "3D 与 GNC 诊断",
       "diag.modePng": "GNC 诊断图", "diag.mode3d": "交互式 3D",
-      "diag.subHint": "点击图表可放大查看，或切换至交互式 3D 面板",
-      "diag.open3d": "全屏打开 3D 面板 ↗", "diag.openGallery": "10 环境总览画廊 ↗",
       "code.diag": "# 生成 3D 轨迹与 GNC 诊断图（含交互式 HTML）",
       "code.copy": "复制", "code.copied": "已复制 ✓",
       "hero.meta": "10 个任务 · 6 个大气 · 4 个航天 · 无 Gym 封装",
@@ -1381,93 +1305,62 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
     video.focus({ preventScroll: true });
   });
 
-  // image lightbox for GNC diagnostic plots
-  function openImageLightbox(src, title) {
+  // single-page diagnostics modal (GNC Figure + Interactive 3D toggle)
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('.diag-open');
+    if (!btn) return;
+    const taskId = btn.dataset.taskId;
+    const title = btn.dataset.title || taskId;
+    const dict = I18N[currentLang] || I18N.en;
+    const base = `showcase/diagnostics/${taskId}`;
+
     const lb = document.createElement('div');
     lb.className = 'lightbox';
-    const img = document.createElement('img');
-    img.src = src;
-    img.alt = title || 'GNC Diagnostics';
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.className = 'lb-close';
-    close.textContent = document.documentElement.lang === 'zh-CN' ? '关闭' : 'Close';
-    lb.append(img, close);
+    const modal = document.createElement('div');
+    modal.className = 'diag-modal';
+    modal.innerHTML = `
+      <div class="diag-modal-bar">
+        <strong>${title}</strong>
+        <div class="diag-modal-controls">
+          <div class="diag-mode" role="group">
+            <button type="button" class="active" data-mode="png">${dict['diag.modePng'] || 'GNC Figure'}</button>
+            <button type="button" data-mode="html">${dict['diag.mode3d'] || 'Interactive 3D'}</button>
+          </div>
+          <button type="button" class="diag-modal-close">${currentLang === 'zh' ? '关闭' : 'Close'}</button>
+        </div>
+      </div>
+      <div class="diag-modal-body">
+        <img src="${base}/diagnostics.png" alt="${title} GNC diagnostics">
+        <iframe title="${title} 3D telemetry"></iframe>
+      </div>`;
+    lb.append(modal);
     document.body.append(lb);
+
+    const img = modal.querySelector('img');
+    const iframe = modal.querySelector('iframe');
+    const modeBtns = modal.querySelectorAll('.diag-mode button');
+    modeBtns.forEach(mb => {
+      mb.addEventListener('click', () => {
+        modeBtns.forEach(b => b.classList.remove('active'));
+        mb.classList.add('active');
+        if (mb.dataset.mode === 'html') {
+          img.style.display = 'none';
+          iframe.style.display = 'block';
+          if (!iframe.src) iframe.src = `${base}/diagnostics.html`;
+        } else {
+          img.style.display = 'block';
+          iframe.style.display = 'none';
+        }
+      });
+    });
+
     const dismiss = () => lb.remove();
-    close.addEventListener('click', dismiss);
-    lb.addEventListener('click', e => { if (e.target === lb) dismiss(); });
-    document.addEventListener('keydown', function onEsc(e) {
-      if (e.key === 'Escape') { dismiss(); document.removeEventListener('keydown', onEsc); }
-    });
-  }
-
-  document.addEventListener('click', e => {
-    const btn = e.target.closest('.diag-preview');
-    if (!btn) return;
-    openImageLightbox(btn.dataset.img, btn.dataset.title);
-  });
-
-  // interactive diagnostics explorer
-  const DIAG_TITLES = {
-    quadx: 'QuadX-Waypoints', quadx_track: 'QuadX-Track', fixedwing: 'Fixedwing-Waypoints',
-    quadplane: 'Quadplane-VTOL', rocket: 'Rocket-Landing', missile: 'Missile-Intercept',
-    satellite: 'Satellite Attitude (CMG)', transfer: 'Low-Thrust Orbit Transfer',
-    docking: 'Space Docking (CWH)', rendezvous: 'Space Rendezvous (CWH)'
-  };
-  let activeDiagTask = 'quadx';
-  let activeDiagMode = 'png';
-  const diagTabs = document.getElementById('diag-tabs');
-  const diagImgWrap = document.getElementById('diag-img-wrap');
-  const diagImg = document.getElementById('diag-img');
-  const diagIframeWrap = document.getElementById('diag-iframe-wrap');
-  const diagIframe = document.getElementById('diag-iframe');
-  const diagTitle = document.getElementById('diag-active-title');
-  const diagOpenHtml = document.getElementById('diag-open-html');
-
-  function updateDiagStage() {
-    if (!diagImg || !diagIframe) return;
-    const base = `showcase/diagnostics/${activeDiagTask}`;
-    if (diagTitle) diagTitle.textContent = DIAG_TITLES[activeDiagTask] || activeDiagTask;
-    if (diagOpenHtml) diagOpenHtml.href = `${base}/diagnostics.html`;
-    diagImg.src = `${base}/diagnostics.png`;
-    diagImg.alt = `${DIAG_TITLES[activeDiagTask] || activeDiagTask} GNC diagnostics`;
-    if (activeDiagMode === 'html') {
-      diagImgWrap.style.display = 'none';
-      diagIframeWrap.style.display = 'block';
-      if (diagIframe.dataset.loaded !== activeDiagTask) {
-        diagIframe.src = `${base}/diagnostics.html`;
-        diagIframe.dataset.loaded = activeDiagTask;
-      }
-    } else {
-      diagImgWrap.style.display = 'block';
-      diagIframeWrap.style.display = 'none';
-    }
-  }
-
-  if (diagTabs) {
-    diagTabs.addEventListener('click', e => {
-      const btn = e.target.closest('.diag-tab');
-      if (!btn) return;
-      diagTabs.querySelectorAll('.diag-tab').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      activeDiagTask = btn.dataset.task;
-      updateDiagStage();
-    });
-  }
-  document.querySelectorAll('.diag-mode button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.diag-mode button').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      activeDiagMode = btn.dataset.mode;
-      updateDiagStage();
+    modal.querySelector('.diag-modal-close').addEventListener('click', dismiss);
+    lb.addEventListener('click', ev => { if (ev.target === lb) dismiss(); });
+    document.addEventListener('keydown', function onEsc(ev) {
+      if (ev.key === 'Escape') { dismiss(); document.removeEventListener('keydown', onEsc); }
     });
   });
-  if (diagImgWrap) {
-    diagImgWrap.addEventListener('click', () => {
-      openImageLightbox(diagImg.src, DIAG_TITLES[activeDiagTask]);
-    });
-  }
 
   // copy quick-start snippet
   const copyBtn = document.getElementById('copy-code');

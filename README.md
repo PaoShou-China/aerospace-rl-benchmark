@@ -75,7 +75,7 @@ The benchmark ships two complementary visualization suites covering all 10 envir
   </tr>
   <tr>
     <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/satellite.jpg" alt="Satellite Attitude HD PBR Replay"></a><br><sub><b>Satellite Attitude (CMG)</b> · Wrinkled gold MLI foil, wireframe target cage &amp; attitude sphere</sub></td>
-    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/showcase/diagnostics/"><img src="showcase/diagnostics/rocket/diagnostics.png" alt="Rocket GNC 3D Diagnostics"></a><br><sub><b>3D + GNC Diagnostics</b> · Publication-ready 5-panel figure &amp; <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/showcase/diagnostics/">10-task interactive gallery ↗</a></sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/diagnostics/rocket/diagnostics.png" alt="Rocket GNC 3D Diagnostics"></a><br><sub><b>3D + GNC Diagnostics</b> · Publication-ready 5-panel figure &amp; interactive 3D telemetry modal</sub></td>
   </tr>
 </table>
 
