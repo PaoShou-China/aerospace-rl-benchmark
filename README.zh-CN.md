@@ -54,16 +54,16 @@ python scripts/plot_diagnostics.py quadx --pdf   # 生成 3D 轨迹 + GNC 诊断
 
 | 模块 | 入口脚本 | 输出产物 | 核心特性 |
 |---|---|---|---|
-| **高清 PBR 3D 任务回放** | `scripts/visualize.py` | `results/<task>/vis.mp4`（`1440×810` H.264） | 程序化 PBR 贴图（皱褶金色 MLI 隔热膜、晶硅太阳能帆板、3K 碳纤维、拉丝金属）、按场景定制方向光与地球反照光、基于深度缓冲的平滑发光 3D 轨迹丝带、马赫环尾焰、ACES Filmic 电影调色与紧凑型 SpaceX 风格 HUD |
+| **高清 PBR 3D 任务回放** | `scripts/visualize.py` | `results/<task>/vis.mp4`（`1440×810` H.264） | 精细气动/航天器建模（NACA 翼型固定翼与复合翼、开放格栅钛合金栅格舵、AIM-120D 与双垂尾隐身靶机）与定制 3D 场景（动捕实验室、玻璃幕墙广场、高山河谷机场、ASDS 海上驳船、云海拦截），程序化 PBR 贴图、地球反照光、深度遮挡发光轨迹丝带、马赫环尾焰、ACES Filmic 调色与紧凑型 HUD |
 | **GNC 遥测与交互式 3D 面板** | `scripts/plot_diagnostics.py` | `diagnostics.png`、`diagnostics.pdf`、`diagnostics.html`、`traj.npz` | 按任务定制的三维飞行/轨道/姿态球视图 + 达标阈值跟踪曲线 + 具名执行器饱和监测 + 控制平滑度（$\|\Delta u\|_2$）+ Baseline vs RL `--compare` 同图对比 + 深色航天监控交互面板 |
 
 <table>
   <tr>
-    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/rocket.jpg" alt="Rocket-Landing 高清 PBR 回放"></a><br><sub><b>Rocket-Landing</b> · 晚霞 PBR 光照、LZ-1 混凝土着陆坪与马赫环制动羽流</sub></td>
-    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/docking.jpg" alt="Space Docking 高清 PBR 回放"></a><br><sub><b>Space Docking</b> · 轨道强太阳光 + 地球反照光、晶硅帆板 PBR 与发光丝带轨迹</sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/rocket.jpg" alt="Rocket-Landing 高清 PBR 回放"></a><br><sub><b>Rocket-Landing</b> · 晚霞海面 ASDS 无人回收船、开放式钛合金栅格舵与马赫环着陆羽流</sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/missile.jpg" alt="Missile Intercept 高清 PBR 回放"></a><br><sub><b>Missile Intercept</b> · 4 km 高空云海之上 AIM-120D 拦截双垂尾隐身战机靶标</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/satellite.jpg" alt="Satellite Attitude 高清 PBR 回放"></a><br><sub><b>Satellite Attitude (CMG)</b> · 金色皱褶 MLI 隔热膜、线框目标姿态笼与 STK 姿态球</sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/docking.jpg" alt="Space Docking 高清 PBR 回放"></a><br><sub><b>Space Docking</b> · 轨道强太阳光 + 地球反照光、晶硅帆板 PBR 与发光丝带轨迹</sub></td>
     <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/diagnostics/rocket/diagnostics.png" alt="Rocket GNC 3D 诊断图"></a><br><sub><b>3D + GNC 五联诊断图</b> · 论文级矢量图与单页弹窗 3D 交互遥测</sub></td>
   </tr>
 </table>

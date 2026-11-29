@@ -156,6 +156,22 @@ from environments.satellite.rendezvous_docking import (  # noqa: E402
 from algorithms.baselines.baselines import build_baseline  # noqa: E402
 from algorithms.train_utils import RslVecEnv  # noqa: E402
 from scripts.pbr_assets import get_pbr_maps, prepare_pbr_mesh  # noqa: E402
+from scripts.atmo_scenes import (  # noqa: E402
+    build_alpine_airfield,
+    build_asds_droneship,
+    build_engine_bells,
+    build_fighter_target_hq,
+    build_fixedwing_hq,
+    build_gridfin_lattice,
+    build_missile_hq,
+    build_mocap_arena,
+    build_quadplane_hq,
+    build_quadrotor_hq,
+    build_rocket_hq,
+    build_ugv_target_hq,
+    build_urban_plaza,
+    m_scimitar_prop,
+)
 
 ENVS = {
     "quadx": QuadXWaypointsEnv,
@@ -263,66 +279,70 @@ WORLD_UP = (0.0, 0.0, 1.0)  # keep every inset free of camera roll
 # cloud/smoke layer instead. Missing files fall back to the procedural sky.
 BACKDROP_DIR = Path(__file__).resolve().parent.parent / "assets" / "backgrounds"
 BACKDROPS = {
-    "quadx": ("quadx.jpg", 0.80, 0.50),
-    "quadx_track": ("quadx_track.jpg", 0.82, 0.72),
-    "fixedwing": ("fixedwing.jpg", 0.80, 0.55),
-    "quadplane": ("quadx.jpg", 0.82, 0.55),
-    "rocket": ("rocket.jpg", 0.80, 0.55),
-    "missile": ("missile.jpg", 0.74, 0.55),
+    # quadx runs inside an architectural MoCap studio (clean gradient, no outdoor sky)
+    "quadx_track": ("quadx_track.jpg", 0.84, 0.72),
+    "fixedwing": ("fixedwing.jpg", 0.86, 0.50),
+    "quadplane": ("quadx.jpg", 0.86, 0.50),
+    "rocket": ("rocket.jpg", 0.86, 0.54),
+    "missile": ("missile.jpg", 0.78, 0.48),
     "satellite": ("satellite.jpg", 0.34, 0.50),
     "transfer": ("transfer.jpg", 0.44, 0.50),
     "docking": ("docking.jpg", 0.62, 0.50),
     "rendezvous": ("rendezvous.jpg", 0.52, 0.50),
 }
 # Ground cover: (theme, patch wavelength [m], exclusion radius [m]).
+# fixedwing & quadplane use real 3D sculpted alpine mountain terrain meshes instead!
 GROUND_DETAIL = {
-    "quadx": ("grass", 3.0, 0.0),
-    "quadx_track": ("grass", 5.0, 0.0),
-    "fixedwing": ("grass", 80.0, 0.0),
-    "quadplane": ("grass", 80.0, 0.0),
-    "rocket": ("dry", 45.0, 32.0),
-    "missile": ("grass", 900.0, 0.0),
+    "quadx": ("studio", 2.0, 0.0),
+    "quadx_track": ("concrete", 4.0, 0.0),
+    "rocket": ("sea", 42.0, 0.0),
+    "missile": ("cloudsea", 720.0, 0.0),
 }
-# Per-task physical lighting rigs matching each backdrop's sun angle & mood:
-#   ambient: VisOptions ambient RGB
-#   lights:  Genesis VisOptions directional light dicts
-#   key_dir: unit direction TOWARD key light (screen-space normal shading)
-#   key_col: screen-space specular/key tint
-#   rim_col: sky-bounce / Earthshine rim tint
-#   rim_gain: rim strength multiplier
+# Per-task physical lighting rigs matching each bespoke 3D scene:
 _LIGHT_PROFILES = {
-    "rocket": dict(
-        ambient=(0.14, 0.13, 0.16),
+    "quadx": dict(
+        ambient=(0.24, 0.27, 0.32),
         lights=[
-            {"type": "directional", "dir": (-0.75, -0.48, -0.34), "color": (1.00, 0.74, 0.44), "intensity": 4.8},
-            {"type": "directional", "dir": (0.62, 0.45, -0.45), "color": (0.40, 0.55, 0.85), "intensity": 1.3},
+            {"type": "directional", "dir": (-0.35, -0.45, -0.82), "color": (0.96, 0.98, 1.00), "intensity": 4.2},
+            {"type": "directional", "dir": (0.55, 0.45, -0.60), "color": (0.48, 0.74, 0.96), "intensity": 1.6},
         ],
-        key_dir=(0.75, 0.48, 0.34),
-        key_col=(1.12, 0.78, 0.46),
-        rim_col=(0.45, 0.32, 0.24),
+        key_dir=(0.35, 0.45, 0.82),
+        key_col=(0.98, 1.00, 1.04),
+        rim_col=(0.30, 0.66, 0.92),
         rim_gain=1.15,
     ),
-    "missile": dict(
-        ambient=(0.18, 0.21, 0.26),
+    "rocket": dict(
+        ambient=(0.14, 0.13, 0.17),
         lights=[
-            {"type": "directional", "dir": (-0.52, -0.46, -0.72), "color": (0.94, 0.96, 1.00), "intensity": 4.5},
-            {"type": "directional", "dir": (0.40, 0.40, -0.50), "color": (0.50, 0.64, 0.82), "intensity": 1.2},
+            {"type": "directional", "dir": (-0.78, -0.46, -0.32), "color": (1.00, 0.72, 0.42), "intensity": 5.0},
+            {"type": "directional", "dir": (0.62, 0.45, -0.45), "color": (0.38, 0.56, 0.88), "intensity": 1.4},
+        ],
+        key_dir=(0.78, 0.46, 0.32),
+        key_col=(1.15, 0.78, 0.45),
+        rim_col=(0.48, 0.34, 0.24),
+        rim_gain=1.20,
+    ),
+    "missile": dict(
+        ambient=(0.22, 0.25, 0.30),
+        lights=[
+            {"type": "directional", "dir": (-0.52, -0.46, -0.72), "color": (0.98, 0.98, 1.00), "intensity": 4.8},
+            {"type": "directional", "dir": (0.20, 0.30, 0.92), "color": (0.62, 0.72, 0.84), "intensity": 1.4},
         ],
         key_dir=(0.52, 0.46, 0.72),
-        key_col=(0.96, 0.98, 1.02),
-        rim_col=(0.30, 0.46, 0.68),
-        rim_gain=1.05,
+        key_col=(1.02, 1.00, 0.98),
+        rim_col=(0.48, 0.62, 0.80),
+        rim_gain=1.15,
     ),
     "daylight": dict(
-        ambient=(0.20, 0.24, 0.28),
+        ambient=(0.22, 0.25, 0.30),
         lights=[
-            {"type": "directional", "dir": (-0.48, -0.56, -0.68), "color": (1.00, 0.96, 0.90), "intensity": 4.3},
-            {"type": "directional", "dir": (0.42, 0.35, -0.50), "color": (0.56, 0.74, 0.96), "intensity": 1.35},
+            {"type": "directional", "dir": (-0.54, -0.52, -0.66), "color": (1.00, 0.95, 0.86), "intensity": 4.6},
+            {"type": "directional", "dir": (0.42, 0.35, -0.50), "color": (0.54, 0.74, 0.98), "intensity": 1.45},
         ],
-        key_dir=(0.48, 0.56, 0.68),
-        key_col=(1.02, 0.98, 0.90),
-        rim_col=(0.32, 0.52, 0.78),
-        rim_gain=0.95,
+        key_dir=(0.54, 0.52, 0.66),
+        key_col=(1.04, 0.98, 0.88),
+        rim_col=(0.34, 0.54, 0.80),
+        rim_gain=1.05,
     ),
     "space": dict(
         ambient=(0.06, 0.08, 0.11),
@@ -924,6 +944,10 @@ _MODEL_MATS = {
     "orange": ((0.92, 0.46, 0.085, 1.0), 0.34, 0.15),
     "band": ((0.82, 0.68, 0.18, 1.0), 0.32, 0.35),
     "glass": ((0.050, 0.075, 0.110, 1.0), 0.10, 0.45),
+    "asphalt": ((0.115, 0.122, 0.134, 1.0), 0.88, 0.04),
+    "concrete": ((0.58, 0.61, 0.65, 1.0), 0.78, 0.05),
+    "slate": ((0.18, 0.21, 0.26, 1.0), 0.62, 0.18),
+    "curtain": ((0.15, 0.25, 0.36, 1.0), 0.14, 0.48),
     "chip": ((0.028, 0.030, 0.038, 1.0), 0.35, 0.25),
     "wire": ((0.22, 0.06, 0.06, 1.0), 0.48, 0.08),
 }
@@ -1032,15 +1056,17 @@ def _m_prop_tips(radius, phase=0.0, width=0.022, thick=0.0024):
     return trimesh.util.concatenate(parts)
 
 
-def _model(scene, name, groups, scale=1.0, pos=(0.0, 0.0, 0.0)):
-    """Load a multi-material PBR model with crease-split smooth normals and box UVs."""
+def _model(scene, name, groups, scale=1.0, pos=(0.0, 0.0, 0.0), fixed=False):
+    """Load a multi-material PBR model with crease-preserving smooth normals and box UVs."""
     _MODEL_DIR.mkdir(parents=True, exist_ok=True)
     ents, lowest, by_key = [], 0.0, {}
     for key, meshes in groups.items():
+        if not meshes:
+            continue
         mesh = trimesh.util.concatenate(meshes)
         mesh.remove_unreferenced_vertices()
         lowest = min(lowest, float(np.min(mesh.bounds[:, 2])))
-        uv_scale = 2.0 if key in ("solar", "carbon") else (1.4 if key == "gold" else 1.1)
+        uv_scale = 2.0 if key in ("solar", "carbon") else (2.4 if key == "curtain" else (1.4 if key == "gold" else 1.1))
         mesh = prepare_pbr_mesh(mesh, uv_scale=uv_scale, crease_deg=42.0)
         path = _MODEL_DIR / f"{name}_{key}_pbr.obj"
         mesh.export(path)
@@ -1071,7 +1097,7 @@ def _model(scene, name, groups, scale=1.0, pos=(0.0, 0.0, 0.0)):
         ent = scene.add_entity(
             gs.morphs.Mesh(
                 file=str(path), scale=scale, pos=tuple(pos),
-                collision=False, fixed=False,
+                collision=False, fixed=fixed,
             ),
             surface=surface,
         )
@@ -1246,16 +1272,16 @@ def _add_quadrotor_motion(scene, ents, scale):
     positions = ((1, -1), (1, 1), (-1, -1), (-1, 1))
     spins = (-1, -1, 1, 1)  # TensorPlant quadx motor order
     for i, ((sx, sy), spin) in enumerate(zip(positions, spins)):
-        blade = "propw" if sx * sy > 0 else "propd"
-        tip = "propd" if blade == "propw" else "propw"
+        blade_m, tip_m, hub_m = m_scimitar_prop(0.0255, blades=3, pitch=16.0, width=0.17, thick=0.0011)
+        blade_mat = "carbon" if sx > 0 else "dark"
+        tip_mat = "ledb" if sx > 0 else "orange"
         rig = _model(
-            scene, f"cf_prop{i}",
-            _prop_groups(0.0225, blade, tip, 16.0, tip_width=0.0035,
-                         tip_thick=0.0009, width=0.23, thick=0.0010),
-            scale=scale
+            scene, f"cf_prop_hq{i}",
+            {blade_mat: [blade_m], tip_mat: [tip_m], "metal": [hub_m]},
+            scale=scale,
         )
         _add_motion(
-            ents, rig, (sx * 0.028, sy * 0.028, 0.0212), scale,
+            ents, rig, (sx * 0.030, sy * 0.030, 0.0205), scale,
             "prop", index=i, sign=spin, phase=0.63 * i,
         )
 
@@ -1352,61 +1378,58 @@ def _build_fixedwing():
 
 def _add_fixedwing_motion(scene, ents, scale):
     prop_base = _axis_quat((0, 1, 0), math.pi / 2.0)
+    b_m, t_m, h_m = m_scimitar_prop(0.175, blades=3, pitch=22.0, width=0.14, thick=0.004)
     prop = _model(
-        scene, "cessna_prop",
-        _prop_groups(0.165, "grey", "white", 24.0, tip_width=0.030, tip_thick=0.004),
+        scene, "cessna_prop_hq",
+        {"carbon": [b_m], "orange": [t_m], "metal": [h_m]},
         scale=scale,
     )
-    _add_motion(ents, prop, (0.733, 0.0, 0.004), scale, "prop", base=prop_base)
+    _add_motion(ents, prop, (0.768, 0.0, 0.004), scale, "prop", base=prop_base)
+    # Flush NACA airfoil outboard aileron bays (hinge line x = -0.100, dihedral = 3.09 deg)
     for s in (-1.0, 1.0):
-        base = _axis_quat((1, 0, 0), math.radians(3.0 * s))
-        rot = _rot((1.0, 0.0, 0.0), 3.0 * s)
-        hinge = (-0.100, 0.0, 0.164)
-        white = _hinge_mesh(_m_plate(
-            [(-0.100, 0.550 * s), (-0.180, 0.550 * s),
-             (-0.180, 0.780 * s), (-0.100, 0.780 * s)], 0.150, 0.178,
-        ), hinge, base, rot)
-        tip = _hinge_mesh(_m_plate(
-            [(-0.100, 0.780 * s), (-0.180, 0.780 * s),
-             (-0.180, 0.900 * s), (-0.100, 0.900 * s)], 0.150, 0.179,
-        ), hinge, base, _rot((1.0, 0.0, 0.0), 3.0 * s))
-        # blue trim along the trailing edge: the painted edge makes even a
-        # few-degree deflection legible at inset scale
-        band = _hinge_mesh(_m_plate(
-            [(-0.148, 0.550 * s), (-0.180, 0.550 * s),
-             (-0.180, 0.900 * s), (-0.148, 0.900 * s)], 0.1505, 0.1775,
-        ), hinge, base, _rot((1.0, 0.0, 0.0), 3.0 * s))
+        base = _axis_quat((1, 0, 0), math.radians(3.09 * s))
+        hinge = (-0.100, 0.550 * s, 0.171)
+        ail = _m_plate(
+            [(0.0, 0.0), (-0.074, 0.0), (-0.056, 0.355 * s), (0.0, 0.355 * s)],
+            -0.009, 0.009,
+        )
+        band = _m_plate(
+            [(-0.044, 0.0), (-0.074, 0.0), (-0.056, 0.355 * s), (-0.032, 0.355 * s)],
+            -0.0095, 0.0095,
+        )
         rig = _model(
-            scene, f"cessna_ail{int(s)}",
-            {"shell": [white], "blue": [tip, band]}, scale=scale,
+            scene, f"cessna_ail_hq{int(s)}",
+            {"shell": [ail], "blue": [band]}, scale=scale,
         )
         _add_motion(
             ents, rig, hinge, scale, "surface", index=0 if s > 0 else 1,
             base=base, axis=(0, 1, 0), limit=math.radians(30.0), sign=-1.0,
         )
-    hinge = (-0.700, 0.0, 0.070)
-    elevator = _hinge_mesh(_m_plate(
-        [(-0.700, -0.300), (-0.790, -0.300), (-0.790, 0.300), (-0.700, 0.300)],
-        0.060, 0.080,
-    ), hinge)
-    elev_band = _hinge_mesh(_m_plate(
-        [(-0.758, -0.300), (-0.790, -0.300), (-0.790, 0.300), (-0.758, 0.300)],
-        0.0602, 0.0798,
-    ), hinge)
-    rig = _model(scene, "cessna_elevator",
+    # Flush horizontal tail elevator (hinge line x = -0.720, z = 0.068)
+    hinge = (-0.720, 0.0, 0.068)
+    elevator = _m_plate(
+        [(0.0, -0.320), (-0.072, -0.300), (-0.072, 0.300), (0.0, 0.320)],
+        -0.007, 0.007,
+    )
+    elev_band = _m_plate(
+        [(-0.045, -0.310), (-0.072, -0.300), (-0.072, 0.300), (-0.045, 0.310)],
+        -0.0075, 0.0075,
+    )
+    rig = _model(scene, "cessna_elevator_hq",
                  {"shell": [elevator], "blue": [elev_band]}, scale=scale)
     _add_motion(ents, rig, hinge, scale, "surface", index=2,
                 axis=(0, 1, 0), limit=math.radians(20.0), sign=-1.0)
-    hinge = (-0.680, 0.0, 0.052)
-    rudder = _hinge_mesh(_m_vplate(
-        [(-0.680, 0.052), (-0.760, 0.052), (-0.745, 0.300), (-0.680, 0.300)],
-        -0.012, 0.012,
-    ), hinge)
-    rud_band = _hinge_mesh(_m_vplate(
-        [(-0.735, 0.052), (-0.760, 0.052), (-0.745, 0.300), (-0.735, 0.300)],
-        -0.0122, 0.0122,
-    ), hinge)
-    rig = _model(scene, "cessna_rudder",
+    # Flush vertical fin rudder (straight vertical hinge line at x = -0.720)
+    hinge = (-0.720, 0.0, 0.055)
+    rudder = _m_vplate(
+        [(0.0, 0.0), (-0.072, 0.0), (-0.058, 0.265), (0.0, 0.265)],
+        -0.0075, 0.0075,
+    )
+    rud_band = _m_vplate(
+        [(-0.044, 0.0), (-0.072, 0.0), (-0.058, 0.265), (-0.036, 0.265)],
+        -0.0080, 0.0080,
+    )
+    rig = _model(scene, "cessna_rudder_hq",
                  {"shell": [rudder], "blue": [rud_band]}, scale=scale)
     _add_motion(ents, rig, hinge, scale, "surface", index=3,
                 axis=(0, 0, 1), limit=math.radians(20.0), sign=-1.0)
@@ -1503,62 +1526,61 @@ def _add_quadplane_motion(scene, ents, scale):
     # TensorPlant order: front-right, rear-left, front-left, rear-right.
     motors = ((0.050, -0.500), (-0.950, 0.500), (0.050, 0.500), (-0.950, -0.500))
     for i, ((x, y), spin) in enumerate(zip(motors, (1, 1, -1, -1))):
+        b_m, t_m, h_m = m_scimitar_prop(0.160, blades=3, pitch=14.0, width=0.14, thick=0.003)
         rig = _model(
-            scene, f"qp_lift_prop{i}",
-            _prop_groups(0.150, "grey", "propw", 14.0, tip_width=0.020, tip_thick=0.002),
+            scene, f"qp_lift_prop_hq{i}",
+            {"carbon": [b_m], "white": [t_m], "metal": [h_m]},
             scale=scale,
         )
-        _add_motion(ents, rig, (x, y, 0.198), scale, "prop", index=i,
+        _add_motion(ents, rig, (x, y, 0.210), scale, "prop", index=i,
                     sign=spin, phase=0.63 * i)
     prop_base = _axis_quat((0, 1, 0), math.pi / 2.0)
+    bp, tp, hp = m_scimitar_prop(0.165, blades=3, pitch=18.0, width=0.14, thick=0.003)
     prop = _model(
-        scene, "qp_pusher_prop",
-        _prop_groups(0.155, "grey", "propw", 18.0, tip_width=0.020, tip_thick=0.002),
+        scene, "qp_pusher_prop_hq",
+        {"carbon": [bp], "orange": [tp], "metal": [hp]},
         scale=scale,
     )
     _add_motion(ents, prop, (-0.700, 0.0, 0.016), scale, "prop", index=4, base=prop_base)
+    # Flush NACA airfoil outboard aileron bays (hinge line x = -0.430, dihedral = 2.17 deg)
     for s in (-1.0, 1.0):
-        base = _axis_quat((1, 0, 0), math.radians(2.0 * s))
-        hinge = (-0.425, 0.0, 0.108)
-        white = _hinge_mesh(_m_plate(
-            [(-0.425, 0.550 * s), (-0.470, 0.550 * s),
-             (-0.470, 0.800 * s), (-0.425, 0.800 * s)], 0.092, 0.122,
-        ), hinge, base, _rot((1.0, 0.0, 0.0), 2.0 * s))
-        tip = _hinge_mesh(_m_plate(
-            [(-0.425, 0.800 * s), (-0.470, 0.800 * s),
-             (-0.470, 0.900 * s), (-0.425, 0.900 * s)], 0.092, 0.123,
-        ), hinge, base, _rot((1.0, 0.0, 0.0), 2.0 * s))
-        band = _hinge_mesh(_m_plate(
-            [(-0.452, 0.550 * s), (-0.470, 0.550 * s),
-             (-0.470, 0.800 * s), (-0.452, 0.800 * s)], 0.0925, 0.1215,
-        ), hinge, base, _rot((1.0, 0.0, 0.0), 2.0 * s))
+        base = _axis_quat((1, 0, 0), math.radians(2.17 * s))
+        hinge = (-0.430, 0.550 * s, 0.117)
+        ail = _m_plate(
+            [(0.0, 0.0), (-0.068, 0.0), (-0.052, 0.355 * s), (0.0, 0.355 * s)],
+            -0.0085, 0.0085,
+        )
+        band = _m_plate(
+            [(-0.042, 0.0), (-0.068, 0.0), (-0.052, 0.355 * s), (-0.030, 0.355 * s)],
+            -0.0090, 0.0090,
+        )
         rig = _model(
-            scene, f"qp_ail{int(s)}",
-            {"shell": [white], "blue": [tip, band]}, scale=scale,
+            scene, f"qp_ail_hq{int(s)}",
+            {"shell": [ail], "blue": [band]}, scale=scale,
         )
         _add_motion(ents, rig, hinge, scale, "surface", index=0 if s > 0 else 1,
                     base=base, axis=(0, 1, 0), limit=math.radians(30.0), sign=-1.0)
-    hinge = (-1.100, 0.0, 0.2575)
-    elevator = _hinge_mesh(_m_plate(
-        [(-1.100, -0.460), (-1.190, -0.460), (-1.190, 0.460), (-1.100, 0.460)],
-        0.245, 0.270,
-    ), hinge)
-    caps = []
-    for s in (-1.0, 1.0):
-        caps.append(_hinge_mesh(_m_plate(
-            [(-1.100, 0.460 * s), (-1.190, 0.460 * s),
-             (-1.190, 0.500 * s), (-1.100, 0.500 * s)], 0.245, 0.271,
-        ), hinge))
-    rig = _model(scene, "qp_elevator", {"white": [elevator], "blue": caps}, scale=scale)
+    # Flush H-tail elevator (hinge line x = -1.120, z = 0.262)
+    hinge = (-1.120, 0.0, 0.262)
+    elevator = _m_plate(
+        [(0.0, -0.480), (-0.068, -0.480), (-0.068, 0.480), (0.0, 0.480)],
+        -0.007, 0.007,
+    )
+    elev_band = _m_plate(
+        [(-0.042, -0.480), (-0.068, -0.480), (-0.068, 0.480), (-0.042, 0.480)],
+        -0.0075, 0.0075,
+    )
+    rig = _model(scene, "qp_elevator_hq", {"shell": [elevator], "blue": [elev_band]}, scale=scale)
     _add_motion(ents, rig, hinge, scale, "surface", index=2,
                 axis=(0, 1, 0), limit=math.radians(20.0), sign=-1.0)
+    # Flush twin vertical rudders (vertical hinge line x = -1.120)
     for s in (-1.0, 1.0):
-        hinge = (-1.090, 0.500 * s, 0.080)
-        rudder = _hinge_mesh(_m_vplate(
-            [(-1.090, 0.080), (-1.180, 0.080), (-1.150, 0.310), (-1.090, 0.310)],
-            (-0.012 + 0.500 * s), (0.012 + 0.500 * s),
-        ), hinge)
-        rig = _model(scene, f"qp_rudder{int(s)}", {"blue": [rudder]}, scale=scale)
+        hinge = (-1.120, 0.500 * s, 0.085)
+        rudder = _m_vplate(
+            [(0.0, 0.0), (-0.065, 0.0), (-0.050, 0.235), (0.0, 0.235)],
+            -0.0075, 0.0075,
+        )
+        rig = _model(scene, f"qp_rudder_hq{int(s)}", {"blue": [rudder]}, scale=scale)
         _add_motion(ents, rig, hinge, scale, "surface", index=3,
                     axis=(0, 0, 1), limit=math.radians(20.0), sign=-1.0)
 
@@ -1621,30 +1643,18 @@ def _build_rocket():
 
 
 def _add_rocket_motion(scene, ents, scale):
+    # Four deployed open-lattice titanium grid fins spaced evenly at 45/135/225/315 deg
+    # around the Block 5 interstage, each pivoting cleanly about its radial shaft (+X).
     for k in range(4):
-        angle = 45.0 + 90.0 * k
-        base = _axis_quat((0, 0, 1), math.radians(angle))
-        hinge = (0.205, 0.0, 2.020)
-        fin = [_m_box((0.020, 0.290, 0.230), (0.315, 0.0, 2.020))]
-        for dz in (-0.075, 0.0, 0.075):
-            fin.append(_m_box((0.024, 0.270, 0.018), (0.315, 0.0, 2.020 + dz)))
-        for dy in (-0.085, 0.0, 0.085):
-            fin.append(_m_box((0.024, 0.018, 0.210), (0.315, dy, 2.020)))
-        fin = [_hinge_mesh(m, hinge, base, _rot((0, 0, 1), angle)) for m in fin]
-        rig = _model(scene, f"f9_gridfin{k}", {"grey": fin}, scale=scale)
+        rad = math.radians(45.0 + 90.0 * k)
+        base = _axis_quat((0, 0, 1), rad)
+        hinge = (0.205 * math.cos(rad), 0.205 * math.sin(rad), 2.020)
+        rig = _model(scene, f"f9_gridfin_hq{k}", {"metal": build_gridfin_lattice()}, scale=scale)
         _add_motion(ents, rig, hinge, scale, "surface", index=k, base=base,
-                    axis=(0, 1, 0), limit=math.radians(45.0), sign=-1.0)
+                    axis=(1, 0, 0), limit=math.radians(45.0), sign=-1.0)
     hinge = (0.0, 0.0, -2.280)
-    bells = [_hinge_mesh(
-        _m_cone(0.105, 0.260, (0.0, 0.0, -2.380), _rot((1, 0, 0), 180)), hinge
-    )]
-    for k in range(8):
-        a = math.radians(22.5 + 45.0 * k)
-        bells.append(_hinge_mesh(_m_cone(
-            0.062, 0.200, (0.142 * math.cos(a), 0.142 * math.sin(a), -2.430),
-            _rot((1, 0, 0), 180), n=16,
-        ), hinge))
-    rig = _model(scene, "f9_tvc_cluster", {"metal": bells}, scale=scale)
+    bells = [_hinge_mesh(m, hinge) for m in build_engine_bells()]
+    rig = _model(scene, "f9_tvc_cluster_hq", {"metal": bells}, scale=scale)
     _add_motion(ents, rig, hinge, scale, "tvc")
 
 
@@ -2397,21 +2407,64 @@ def _ground_texture(a, depth, sky_mask, task, cache):
     g = (~sky_mask) & (n[..., 2] > 0.55) & (np.abs(pos[..., 2]) < zmax)
     if exclude:
         g = g & ((x * x + y * y) > exclude * exclude)
+    if task == "rocket":
+        # Keep the 88m x 54m ASDS drone ship steel deck completely untouched by ocean waves
+        g = g & ~((np.abs(x) < 44.5) & (np.abs(y) < 27.5))
     if not g.any():
         return a
     cache["ground_mask"] = g
 
-    if theme == "sea":
-        # elongated along one axis: wind-driven streaks rather than blobs
-        m = 0.60 * _noise2(x / scale, y / (scale * 0.30), 41)
-        m += 0.28 * _noise2(x / (scale * 0.25) + 11.0, y / (scale * 0.09) - 3.0, 43)
-        m += 0.12 * _noise2(x / (scale * 0.08) - 7.0, y / (scale * 0.04) + 5.0, 47)
-        t = _smoothstep(0.28, 0.74, m)
-        dark = np.array((0.006, 0.026, 0.048), np.float32)
-        light = np.array((0.028, 0.085, 0.115), np.float32)
+    if theme == "studio":
+        # Architectural indoor MoCap studio: preserve floor & cyan markings,
+        # add subtle overhead studio spotlight pool + contact shadow.
+        spot = np.exp(-((x * x + y * y) / 48.0)).astype(np.float32)
+        target = a * (0.86 + 0.28 * spot[..., None])
+    elif theme == "concrete":
+        # Modern architectural concrete plaza with subtle 4 m expansion-joint slabs
+        fine = _noise2(x / 0.8 + 5.0, y / 0.8 - 3.0, 19)
+        broad = _noise2(x / 12.0 - 2.0, y / 12.0 + 7.0, 31)
+        slab_x = np.abs(((x / scale) % 1.0) - 0.5)
+        slab_y = np.abs(((y / scale) % 1.0) - 0.5)
+        joint = ((slab_x > 0.488) | (slab_y > 0.488)).astype(np.float32)
+        joint *= np.clip(1.0 - pix / 0.25, 0.0, 1.0)
+        base = np.array((0.20, 0.22, 0.25), np.float32)
+        target = base * (0.86 + 0.16 * broad[..., None] + 0.08 * fine[..., None])
+        target *= (1.0 - 0.30 * joint[..., None])
+    elif theme == "cloudsea":
+        # High-altitude (4 km) sunlit cumulus cloud deck below the missile engagement
+        w1 = np.clip(1.0 - pix / (scale * 0.45), 0.0, 1.0)
+        c1 = _noise2(x / (scale * 2.4) + 3.0, y / (scale * 2.0) - 5.0, 53)
+        c2 = _noise2(x / (scale * 0.9) - 7.0, y / (scale * 0.8) + 9.0, 59) * w1
+        c3 = _noise2(x / (scale * 0.35) + 11.0, y / (scale * 0.35) - 2.0, 67) * (w1 * 0.7)
+        cloud = _smoothstep(0.20, 0.82, 0.55 * c1 + 0.32 * c2 + 0.13 * c3)
+        valley = np.array((0.22, 0.28, 0.38), np.float32)
+        crest = np.array((0.76, 0.80, 0.86), np.float32)
+        sun_top = np.array((0.94, 0.93, 0.92), np.float32)
+        target = valley + (crest - valley) * cloud[..., None]
+        peak = np.clip((cloud - 0.62) / 0.38, 0.0, 1.0) ** 1.4
+        target = target * (1.0 - 0.55 * peak[..., None]) + sun_top * (0.55 * peak[..., None])
+    elif theme == "sea":
+        # Sunset ocean waves with directional swell & golden specular sun-path glitter
+        w_f = np.clip(1.0 - pix / (scale * 0.28), 0.0, 1.0)
+        m1 = _noise2(x / scale, y / (scale * 0.32), 41)
+        m2 = _noise2(x / (scale * 0.28) + 11.0, y / (scale * 0.10) - 3.0, 43) * w_f
+        m3 = _noise2(x / (scale * 0.09) - 7.0, y / (scale * 0.04) + 5.0, 47) * (w_f * 0.8)
+        m = 0.54 * m1 + 0.30 * m2 + 0.16 * m3
+        t = _smoothstep(0.24, 0.78, m)
+        dark = np.array((0.012, 0.032, 0.062), np.float32)
+        light = np.array((0.045, 0.105, 0.165), np.float32)
         target = dark + (light - dark) * t[..., None]
-        crest = np.clip((m - 0.60) / 0.40, 0.0, 1.0) ** 2
-        target = target + crest[..., None] * np.array((0.030, 0.048, 0.055), np.float32)
+        # Shimmering sunset sun-glitter reflection band across the ocean swell
+        sun_dir = np.array((-0.78, -0.46, 0.0), np.float32)
+        sun_dir /= max(float(np.linalg.norm(sun_dir)), 1e-6)
+        ray_xy = np.stack((rays[..., 0], rays[..., 1], np.zeros_like(rays[..., 0])), axis=-1)
+        ray_xy /= np.maximum(np.linalg.norm(ray_xy, axis=-1, keepdims=True), 1e-6)
+        align = np.clip(np.sum(ray_xy * sun_dir[None, None, :], axis=-1), 0.0, 1.0) ** 8.0
+        sparkle = (np.clip((m - 0.50) / 0.50, 0.0, 1.0) ** 2.2) * align
+        target += sparkle[..., None] * np.array((0.88, 0.46, 0.16), np.float32) * 0.85
+        # Subtle warm horizon sky reflection on shallow grazing angles
+        fresnel = ((1.0 - inc) ** 3.2)[..., None]
+        target = target * (1.0 - 0.42 * fresnel) + np.array((0.36, 0.24, 0.24), np.float32) * (0.42 * fresnel)
     else:
         dry = theme == "dry"
 
@@ -2784,6 +2837,14 @@ def _post(rgb, depth, task):
             seam = np.clip((hy - yy) / 0.085, 0.0, 1.0)[..., None]
             seam = seam * seam * (3.0 - 2.0 * seam)
             sky = plate * seam + bg * (1.0 - seam)
+        elif task == "quadx":
+            # Clean architectural indoor MoCap studio backdrop (dark slate gradient)
+            top = np.array((0.038, 0.052, 0.074), np.float32)
+            hor = np.array((0.095, 0.120, 0.156), np.float32)
+            t = np.clip(yy / max(hy, 0.15), 0.0, 1.0)
+            sky = top + (hor - top) * t[..., None]
+            sky = np.broadcast_to(sky, (h, w, 3)).copy()
+            bg = hor
         elif outdoor:
             # polar dusk: near-black zenith, teal mid, muted slate horizon
             top = np.array((0.006, 0.014, 0.026), np.float32)
@@ -2897,8 +2958,15 @@ def _post(rgb, depth, task):
         if outdoor:
             fog = 1.0 - np.exp(-((d / (ref * 0.72)) ** 1.65))
             cap = 0.96 if cache.get("plate") else 0.85
-            if task == "missile":
-                cap *= 0.72
+            if task == "quadx":
+                cap = 0.42  # keep indoor studio crisp
+            elif task == "missile":
+                cap = 0.88  # dissolve distant 4 km cloud deck smoothly into storm horizon
+            elif task in ("fixedwing", "quadplane"):
+                # Subtle aerial perspective haze so 3D textured alpine peaks stay crisp & vibrant
+                fog = 1.0 - np.exp(-((d / 1550.0) ** 1.6))
+                cap = 0.52
+                ground = ~sky_mask
             fog = np.clip(fog, 0.0, 0.96) * cap * ground
             a = a * (1.0 - fog)[..., None] + cache["bg"] * fog[..., None]
         else:
@@ -4167,139 +4235,112 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
     ents = {}
     p0 = first["pos"]
     if task == "quadx":
-        # PyFlyt-style visualization (mirrors PyFlyt 0.29 quadx_envs): grass
-        # ground, the cf2x URDF (enlarged 9x so the ~9 cm airframe is
-        # readable at dome scale), an opaque solid green sphere at the active
-        # waypoint (PyFlyt's waypoint_handler scaling, enlarged to stay visible),
-        # and a fixed global camera. The close-up inset keeps the true camera
-        # geometry of PyFlyt's yaw-30 / pitch-30 debug view.
-        _ground(scene, color=GRASS_GROUND)
-        _grid(scene, 12.0, 1.0, color=GRASS_GRID)
-        ents["body"] = _model(scene, "crazyflie", _build_quadrotor(), scale=9.0)
+        # ETH / UZH indoor autonomous drone flight arena (MoCap studio)
+        build_mocap_arena(scene, gs, _model)
+        ents["body"] = _model(scene, "quadrotor_hq", build_quadrotor_hq(), scale=9.0)
         _add_quadrotor_motion(scene, ents, 9.0)
-        ents["goal"] = _marker(scene, 0.08, (0.0, 1.0, 0.0, 1.0), extras["target"])
+        # Floating holographic emerald/cyan racing gate ring (no vertical stick!)
         gx, gy, gz = (float(v) for v in extras["target"])
-        # vertical gate ring: a horizontal ring read as a halo around the
-        # sphere and intersected the drone's props at the capture point.
-        _ring(scene, 0.32, (0.20, 1.0, 0.55, 0.95), (gx, gy, gz),
-              n=48, plane="xz", tube=0.020)
-        _beam(scene, (gx, gy, 0.0), gz, (0.20, 1.0, 0.55, 0.30), 0.012)
+        ents["goal"] = _marker(scene, 0.055, (0.20, 1.0, 0.72, 1.0), (gx, gy, gz),
+                               emissive=(0.18, 0.95, 0.68))
+        _ring(scene, 0.34, (0.22, 0.96, 0.76, 0.95), (gx, gy, gz),
+              n=56, plane="xz", tube=0.022)
+        ents["trail"] = _trail(scene, 0.04, (0.28, 0.84, 1.0, 0.85), width=2.4)
         cam = scene.add_camera(
             res=MAIN_RES,
             pos=tuple(0.5 * (np.asarray(p0, float) + np.asarray(extras["target"], float))
-                      + np.array((3.4, -4.9, 3.1))),
+                      + np.array((2.9, -4.1, 1.55))),
             lookat=tuple(0.5 * (np.asarray(p0, float) + np.asarray(extras["target"], float))
-                         + np.array((0.0, 0.0, 1.1))),
+                         + np.array((0.0, 0.0, 0.85))),
             fov=_hfov_match(44, MAIN_RES), far=2000
         )
         ents["close_cam"] = scene.add_camera(
-            res=close_res, fov=_hfov_match(45, close_res), far=5000
+            res=close_res, fov=_hfov_match(44, close_res), far=5000
         )
     elif task == "quadx_track":
-        # Reuse the PyFlyt cf2x model (enlarged 14x for readability). Only the
-        # target, true LOS and the environment's geometric occluders are added.
-        _ground(scene, color=GRASS_GROUND)
-        _grid(scene, 24.0, 2.0, color=GRASS_GRID)
-        ents["body"] = _model(scene, "crazyflie", _build_quadrotor(), scale=14.0)
+        # Minimalist modern urban courtyard with architectural glass-band towers & UGV rover
+        build_urban_plaza(scene, gs, _model, extras["occluders"])
+        ents["body"] = _model(scene, "quadrotor_hq", build_quadrotor_hq(), scale=14.0)
         _add_quadrotor_motion(scene, ents, 14.0)
-        ents["target"] = _marker(scene, 0.8, (0.9, 0.15, 0.1, 1.0), first["tgt"])
-        tx, ty, tz = (float(v) for v in first["tgt"])
-        _ring(scene, 1.6, (1.0, 0.22, 0.20, 0.95), (tx, ty, tz), n=56, tube=0.075)
-        _beam(scene, (tx, ty, 0.0), max(4.0, tz), (1.0, 0.22, 0.20, 0.30), 0.055)
-        ents["occluders"] = []
-        for x, y, radius, height in extras["occluders"]:
-            ent = _cyl(
-                scene, radius, height, (0.22, 0.23, 0.24, 1.0), (x, y, height / 2.0)
-            )
-            # concrete cap + base collar break the untextured-can silhouette
-            _cyl(scene, radius * 1.06, 0.06, (0.30, 0.31, 0.32, 1.0),
-                 (x, y, height + 0.03))
-            _cyl(scene, radius * 1.10, 0.10, (0.17, 0.18, 0.19, 1.0),
-                 (x, y, 0.05))
-            _STATIC_SHADOWS.append((x, y, radius * 1.2, radius * 1.2, 0.0, 0.32))
-            ents["occluders"].append(ent)
-        ents["los"] = [_marker(scene, 0.05, (1.0, 1.0, 1.0, 0.65)) for _ in range(24)]
-        ents["trail"] = _trail(scene, 0.06, (0.2, 0.4, 0.9, 0.6))
-        ents["target_trail"] = _trail(scene, 0.06, (0.9, 0.15, 0.1, 0.7))
+        ents["target"] = _model(scene, "ugv_rover", build_ugv_target_hq(), scale=1.0, pos=first["tgt"])
+        for x, y, radius, _height in extras["occluders"]:
+            _STATIC_SHADOWS.append((x, y, radius * 1.25, radius * 1.25, 0.0, 0.35))
+        ents["los"] = []
+        ents["trail"] = _trail(scene, 0.06, (0.28, 0.84, 1.0, 0.88), width=2.8)
+        ents["target_trail"] = _trail(scene, 0.06, (1.0, 0.32, 0.28, 0.85), width=2.5)
         mid = 0.5 * (np.asarray(p0, float) + np.asarray(first["tgt"], float))
         cam = scene.add_camera(
             res=MAIN_RES,
-            pos=tuple(mid + np.array((14.5, -15.5, 9.5))),
-            lookat=tuple(mid + np.array((0.0, 0.0, 2.5))),
-            fov=_hfov_match(52, MAIN_RES), far=3000
+            pos=tuple(mid + np.array((11.5, -13.0, 7.2))),
+            lookat=tuple(mid + np.array((0.0, 0.0, 2.2))),
+            fov=_hfov_match(48, MAIN_RES), far=3000
         )
         ents["close_cam"] = scene.add_camera(
-            res=close_res, fov=_hfov_match(45, close_res), far=5000
+            res=close_res, fov=_hfov_match(44, close_res), far=5000
         )
     elif task == "fixedwing":
-        _ground(scene, color=GRASS_GROUND)
-        ents["body"] = _model(scene, "cessna", _build_fixedwing(), scale=10.0)
+        # Sculpted 3D alpine mountain valley + paved airfield + cambered NACA airfoil UAV
+        build_alpine_airfield(scene, gs, _model, vtol=False)
+        ents["body"] = _model(scene, "fixedwing_hq", build_fixedwing_hq(), scale=10.0)
         _add_fixedwing_motion(scene, ents, 10.0)
-        ents["wps"] = [_marker(scene, 1.2, (0.92, 0.18, 0.14, 1.0), t) for t in extras["targets"]]
+        # Floating holographic aerial rings (no solid red balls on sticks!)
+        ents["wps"] = []
         for t in extras["targets"]:
             wx, wy, wz = (float(v) for v in t)
-            _ring(scene, 2.4, (0.95, 0.24, 0.18, 1.0), (wx, wy, wz),
-                  n=64, plane="xz", tube=0.055)
-            _beam(scene, (wx, wy, 0.0), wz, (0.95, 0.24, 0.18, 0.22), 0.05)
-            _ring(scene, 3.2, (0.55, 0.10, 0.08, 1.0), (wx, wy, 0.03), n=64, tube=0.05)
-        ents["trail"] = _trail(scene, 0.35, (0.28, 0.78, 1.0, 0.88), width=2.8)
+            ents["wps"].append(
+                _marker(scene, 0.55, (1.0, 0.42, 0.22, 1.0), (wx, wy, wz),
+                        emissive=(0.95, 0.38, 0.16))
+            )
+            _ring(scene, 3.2, (1.0, 0.48, 0.22, 0.95), (wx, wy, wz),
+                  n=56, plane="xz", tube=0.14)
+        ents["trail"] = _trail(scene, 0.35, (0.30, 0.84, 1.0, 0.92), width=3.0)
         cam = scene.add_camera(
-            res=MAIN_RES, pos=(72, -72, 58), lookat=(0, 0, 28),
-            fov=_hfov_match(52, MAIN_RES), far=5000
+            res=MAIN_RES, pos=(45, -52, 34), lookat=(0, 0, 24),
+            fov=_hfov_match(50, MAIN_RES), far=5000
         )
         ents["cam_base"] = (
-            np.array((72.0, -72.0, 58.0)), np.array((0.0, 0.0, 28.0))
+            np.array((45.0, -52.0, 34.0)), np.array((0.0, 0.0, 24.0))
         )
         ents["close_cam"] = scene.add_camera(
-            res=close_res, fov=_hfov_match(68, close_res), far=5000
+            res=close_res, fov=_hfov_match(62, close_res), far=5000
         )
     elif task == "quadplane":
-        _ground(scene, color=GRASS_GROUND)
-        ents["body"] = _model(scene, "quadplane", _build_quadplane(), scale=10.0)
+        # Sculpted 3D alpine airfield + VTOL H-pad + sleek composite quadplane
+        build_alpine_airfield(scene, gs, _model, vtol=True)
+        ents["body"] = _model(scene, "quadplane_hq", build_quadplane_hq(), scale=10.0)
         _add_quadplane_motion(scene, ents, 10.0)
-        ents["wps"] = [_marker(scene, 1.2, (0.92, 0.18, 0.14, 1.0), t) for t in extras["targets"]]
+        ents["wps"] = []
         for t in extras["targets"]:
             wx, wy, wz = (float(v) for v in t)
-            _ring(scene, 2.4, (0.95, 0.24, 0.18, 1.0), (wx, wy, wz),
-                  n=64, plane="xz", tube=0.055)
-            _beam(scene, (wx, wy, 0.0), wz, (0.95, 0.24, 0.18, 0.22), 0.05)
-            _ring(scene, 3.2, (0.55, 0.10, 0.08, 1.0), (wx, wy, 0.03), n=64, tube=0.05)
-        ents["trail"] = _trail(scene, 0.35, (0.28, 0.78, 1.0, 0.88), width=2.8)
+            ents["wps"].append(
+                _marker(scene, 0.55, (1.0, 0.42, 0.22, 1.0), (wx, wy, wz),
+                        emissive=(0.95, 0.38, 0.16))
+            )
+            _ring(scene, 3.2, (1.0, 0.48, 0.22, 0.95), (wx, wy, wz),
+                  n=56, plane="xz", tube=0.14)
+        ents["trail"] = _trail(scene, 0.35, (0.30, 0.84, 1.0, 0.92), width=3.0)
         cam = scene.add_camera(
-            res=MAIN_RES, pos=(84, -84, 62), lookat=(0, 0, 30),
-            fov=_hfov_match(52, MAIN_RES), far=5000
+            res=MAIN_RES, pos=(52, -60, 36), lookat=(0, 0, 26),
+            fov=_hfov_match(50, MAIN_RES), far=5000
         )
         ents["cam_base"] = (
-            np.array((84.0, -84.0, 62.0)), np.array((0.0, 0.0, 30.0))
+            np.array((52.0, -60.0, 36.0)), np.array((0.0, 0.0, 26.0))
         )
         ents["close_cam"] = scene.add_camera(
-            res=close_res, fov=_hfov_match(68, close_res), far=5000
+            res=close_res, fov=_hfov_match(62, close_res), far=5000
         )
     elif task == "rocket":
-        _ground(scene, 4000.0, color=DRY_GROUND)
-        _urdf(scene, MODELS / "landing_pad.urdf", pos=(0, 0, 0.1))
-        # Realistic weathered concrete landing pad with soot centre & amber-white markings
-        _cyl(scene, 32.0, 0.14, (0.22, 0.23, 0.25, 1.0), (0, 0, 0.07))
-        _cyl(scene, 28.5, 0.04, (0.17, 0.18, 0.20, 1.0), (0, 0, 0.14))
-        _cyl(scene, 7.5, 0.02, (0.09, 0.09, 0.10, 1.0), (0, 0, 0.165))
-        _ring(scene, 14.0, (0.92, 0.76, 0.24, 1.0), (0, 0, 0.17), n=72, tube=0.38)
-        _ring(scene, 26.0, (0.82, 0.84, 0.86, 1.0), (0, 0, 0.17), n=80, tube=0.45)
-        _ring(scene, 31.6, (0.88, 0.52, 0.18, 1.0), (0, 0, 0.17), n=80, tube=0.35)
-        # Subtle pad crosshairs (SpaceX LZ-1 aesthetic)
-        _box(scene, (22.0, 0.55, 0.03), (0.82, 0.84, 0.86, 1.0), (0.0, 0.0, 0.17))
-        _box(scene, (0.55, 22.0, 0.03), (0.82, 0.84, 0.86, 1.0), (0.0, 0.0, 0.17))
+        # Sunset ocean + SpaceX Autonomous Spaceport Drone Ship (ASDS) + Block 5 booster
+        _ground(scene, 6000.0, color=SEA_GROUND)
+        build_asds_droneship(scene, gs, _model)
         ents["ladder"] = []
-        # 5.4 m airframe at ~450 m altitude would be a few pixels: enlarged 16x.
-        # The display scale is anchored at the airframe's lowest point (computed
-        # after scene.build below), otherwise the 16x body would sink ~39 m into
-        # the pad as it lands (the true base only clears the pad by centimetres).
-        ents["body"] = _model(scene, "falcon9", _build_rocket(), scale=16.0)
+        ents["body"] = _model(scene, "falcon9_hq", build_rocket_hq(), scale=16.0)
         _add_rocket_motion(scene, ents, 16.0)
-        # emissive plume: white-hot spine, irregular silhouette, ember tail
+        # Sleek supersonic Merlin-1D flame core (lets screen-space Mach-diamond glow shine!)
         flame_t = np.linspace(0.0, 1.0, 30)
         flame_r = tuple(
-            (1.6 + 3.8 * (t / 0.32) ** 0.8) if t < 0.32
-            else (5.4 * (1.0 - (t - 0.32) / 0.68) ** 0.95 + 0.3)
+            (1.15 + 1.85 * (t / 0.28) ** 0.85) if t < 0.28
+            else (3.00 * (1.0 - (t - 0.28) / 0.72) ** 1.05 + 0.25)
             for t in flame_t
         )
         ents["flame"] = _flame_chain(
@@ -4490,26 +4531,15 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
             )
         ents["scalebar_mid"] = tuple(0.5 * (bar_a + bar_b))
     elif task == "missile":
-        # km-scale air-intercept scene at ~4 km altitude: project-authored
-        # missile model (enlarged 200x, otherwise a 3 m body is sub-pixel at
-        # engagement range), red aircraft silhouette (10x) for the kinematic
-        # target (posed per frame from the recorded target state), a yellow
-        # locator dot riding on the missile (the narrow white airframe alone is
-        # easy to lose against the ground), smoke trail, fixed global camera.
-        # A far grassland plane plus the cloud sky background give the
-        # engagement an unambiguous horizon instead of an empty dark frame.
-        _ground(scene, 100000.0, color=GRASS_GROUND)
-        ents["body"] = _model(scene, "amraam", _build_missile(), scale=200.0)
+        # High-altitude (4 km) above-the-clouds engagement: AIM-120D interceptor +
+        # sculpted twin-tail stealth fighter target (zero red-bead LOS rod!)
+        _ground(scene, 100000.0, color=(0.50, 0.56, 0.64, 1.0))
+        ents["body"] = _model(scene, "amraam_hq", build_missile_hq(), scale=200.0)
         _add_missile_motion(scene, ents, 200.0)
-        ents["me"] = _marker(scene, 24.0, (1.0, 0.9, 0.25, 1.0), tuple(p0))
+        ents["me"] = None
         ents["target"] = _model(
-            scene, "target_aircraft", _build_target_aircraft(), scale=1.0
+            scene, "fighter_hq", build_fighter_target_hq(), scale=1.0
         )
-        # NOTE: no static ground ring / drop beam here. They were pinned to the
-        # target's INITIAL position and stayed behind once the aircraft manoeuvred
-        # (up to ~1 km at 250 m/s), reading as unexplained red curves. The moving
-        # aircraft plus the dashed line of sight carry the target now.
-        # plume down the -x body axis: white-hot near the nozzle, ember tail
         flame_t = np.linspace(0.0, 1.0, 40)
         flame_r = tuple(26.0 * (1.0 - t) ** 0.9 + 0.8 for t in flame_t)
         ents["flame"] = _flame_chain(
@@ -4519,20 +4549,20 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
             scene, 10.0, (0.0, 0.0, 0.0, 1.0),
             HIDDEN, emissive=(1.0, 0.92, 0.74), opacity=1.0,
         )
-        # dashed line of sight: reads the closing geometry at km range
-        ents["los"] = [_marker(scene, 11.0, (1.0, 0.42, 0.32, 0.85)) for _ in range(30)]
-        # light warm smoke ribbon: crisp and visible against the storm sky
-        ents["trail"] = _trail(scene, 14.0, (0.86, 0.84, 0.80, 0.72), width=3.4)
+        ents["los"] = []
+        # Crisp white supersonic contrail ribbons for both missile & fighter target
+        ents["trail"] = _trail(scene, 14.0, (0.94, 0.96, 0.98, 0.78), width=3.6)
+        ents["target_trail"] = _trail(scene, 14.0, (0.98, 0.62, 0.34, 0.65), width=2.8)
         mid0 = 0.5 * (np.asarray(p0) + np.asarray(first["tgt"]))
         cam = scene.add_camera(
             res=MAIN_RES,
-            pos=tuple(mid0 + np.array((0.0, -3300.0, 960.0))),
+            pos=tuple(mid0 + np.array((0.0, -2300.0, 380.0))),
             lookat=tuple(mid0),
-            fov=_hfov_match(48, MAIN_RES),
+            fov=_hfov_match(46, MAIN_RES),
             far=20000,
         )
         ents["close_cam"] = scene.add_camera(
-            res=close_res, fov=_hfov_match(45, close_res), far=20000
+            res=close_res, fov=_hfov_match(44, close_res), far=20000
         )
     else:  # docking / rendezvous
         # Target station: realistic pressurised core + docking node + solar
@@ -4689,9 +4719,8 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
         # yet"). The port markers were already placed in this rotated frame.
         ents["station"].set_quat(ents["port_quat"])
     if task == "rocket":
-        # display-only: after build the visual geometry is final, so the anchor
-        # offset for the 16x airframe can be measured exactly from the model
-        ents["body_lift"] = _scale_ground_lift(ents["body"].lowest, 16.0)
+        # Anchor the 16x booster landing footpads flush onto the ASDS barge deck (z = 0.18 m)
+        ents["body_lift"] = _scale_ground_lift(ents["body"].lowest, 16.0) + 0.18
     return scene, ents, cam
 
 
@@ -4896,9 +4925,9 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
     if task in ("fixedwing", "quadplane") and "cam_base" in ents:
         _, base_look = ents["cam_base"]
         want = np.array(
-            [0.28 * base_look + 0.72 * np.asarray(f["pos"], float) for f in frames]
+            [0.10 * base_look + 0.90 * np.asarray(f["pos"], float) for f in frames]
         )
-        win = 15
+        win = min(15, max(3, len(frames) // 4 * 2 + 1))
         pad = np.pad(want, ((win // 2, win // 2), (0, 0)), mode="edge")
         pan_look = np.stack([pad[i : i + win].mean(0) for i in range(len(want))])
     # quadx: the dome is small but the camera is closer still, so a fixed
@@ -4956,9 +4985,23 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
         else:
             _CONTACT_SHADOW = None
         if task == "missile":
-            ents["target"].set_pos(tuple(map(float, f["tgt"])))
+            tgt_p = np.asarray(f["tgt"], float)
+            ents["target"].set_pos(tuple(map(float, tgt_p)))
+            i0, i1 = max(0, fi - 1), min(n_frames - 1, fi + 1)
+            tv = np.asarray(frames[i1]["tgt"], float) - np.asarray(frames[i0]["tgt"], float)
+            if float(np.linalg.norm(tv)) > 1e-4:
+                ents["target"].set_quat(_quat_x_to(tv))
+            target_path.append(tgt_p)
+            if ents.get("target_trail") is not None:
+                _update_trail(ents["target_trail"], target_path, clearance=85.0)
         if task == "quadx_track":
-            ents["target"].set_pos(tuple(map(float, f["tgt"])))
+            tgt_p = np.asarray(f["tgt"], float)
+            ents["target"].set_pos((float(tgt_p[0]), float(tgt_p[1]), 0.0))
+            i0, i1 = max(0, fi - 1), min(n_frames - 1, fi + 1)
+            tv = np.asarray(frames[i1]["tgt"], float) - np.asarray(frames[i0]["tgt"], float)
+            tv[2] = 0.0
+            if float(np.linalg.norm(tv)) > 1e-4:
+                ents["target"].set_quat(_quat_x_to(tv))
         if task == "satellite":
             ents["goal"].set_quat(tuple(map(float, f["target_quat"])))
             q, qt = np.asarray(f["quat"], float), np.asarray(f["target_quat"], float)
@@ -4985,13 +5028,14 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
             # 83 m tall at 16x and the space chasers are 5 / 14 m long, so
             # without clearance the trail looks like a spike through the nose
             clearance = {
+                "quadx": 0.65,
                 "rocket": 100.0,
                 "missile": 320.0,
                 "quadx_track": 2.5,
                 "docking": 6.0,
                 "rendezvous": 16.0,
-                "fixedwing": 9.0,
-                "quadplane": 9.0,
+                "fixedwing": 11.0,
+                "quadplane": 11.0,
                 "transfer": 3.0,
             }.get(task, 0.0)
             if _CLOSEUP_ONLY and task in ("rocket", "missile"):
@@ -5018,8 +5062,8 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
             if pan_quad is not None:
                 mid = pan_quad[fi]
                 cam.set_pose(
-                    pos=tuple(mid + np.array((3.4, -4.9, 3.1))),
-                    lookat=tuple(mid + np.array((0.0, 0.0, 1.1))),
+                    pos=tuple(mid + np.array((2.9, -4.1, 1.55))),
+                    lookat=tuple(mid + np.array((0.0, 0.0, 0.85))),
                     up=WORLD_UP,
                 )
             yaw, pitch, dist = math.radians(30.0), math.radians(-30.0), 1.95
@@ -5056,6 +5100,12 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
             _update_trail(ents["target_trail"], target_path)
             for i, marker in enumerate(ents["los"]):
                 marker.set_pos(tuple(p + (tgt - p) * (i + 1) / (len(ents["los"]) + 1)))
+            mid_tr = 0.5 * (p + tgt)
+            cam.set_pose(
+                pos=tuple(mid_tr + np.array((11.0, -12.5, 6.8))),
+                lookat=tuple(mid_tr + np.array((0.0, 0.0, 2.2))),
+                up=WORLD_UP,
+            )
             yaw, pitch, dist = math.radians(122.0), math.radians(-25.0), 1.8
             off = np.array(
                 (
@@ -5218,21 +5268,30 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
             rgb_frames.append(rgb)
         elif task in ("fixedwing", "quadplane", "rocket"):
             if pan_look is not None:
+                # Cinematic air-to-air chase / valley tracking: camera sits near
+                # aircraft altitude looking level across the valley so the runway &
+                # hangar anchor the lower third while snow-dusted alpine peaks and
+                # sunlit clouds crown the upper frame!
+                ap = pan_look[fi]
+                goal_pt = np.asarray(f.get("goal", ap), float)
+                cam_p = ap + np.array((34.0, -40.0, -0.5))
+                cam_p[2] = max(cam_p[2], 12.0)
+                look_p = 0.88 * ap + 0.12 * goal_pt + np.array((0.0, 0.0, 4.0))
                 cam.set_pose(
-                    pos=tuple(ents["cam_base"][0]),
-                    lookat=tuple(pan_look[fi]),
+                    pos=tuple(cam_p),
+                    lookat=tuple(look_p),
                     up=WORLD_UP,
                 )
             elif task == "rocket":
-                # Smoothly lower camera pitch & stand-off as the booster nears the pad
+                # Dramatic low-angle SpaceX ASDS sea-skimming telephoto tracking shot
                 bz = float(p[2])
                 t_low = float(np.clip(bz / 380.0, 0.0, 1.0))
-                dist_xy = 215.0 + 165.0 * t_low
-                cam_z = 52.0 + 135.0 * t_low
-                look_z = 38.0 + 0.55 * bz
+                dist_xy = 148.0 + 95.0 * t_low
+                cam_z = 16.0 + 48.0 * t_low
+                look_z = 26.0 + 0.56 * bz
                 cam.set_pose(
                     pos=(dist_xy, -dist_xy, cam_z),
-                    lookat=(p[0] * 0.35, p[1] * 0.35, look_z),
+                    lookat=(p[0] * 0.40, p[1] * 0.40, look_z),
                     up=WORLD_UP,
                 )
             png = _main_render(cam)
@@ -5246,7 +5305,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 # apogee and still contain the full airframe at touchdown.
                 centre = p + np.array((0.0, 0.0, ents["body_lift"] - 2.1))
                 ents["close_cam"].set_pose(
-                    pos=(360.0, -440.0, 9.0),
+                    pos=(240.0, -290.0, 11.0),
                     lookat=tuple(centre),
                     up=WORLD_UP,
                 )
@@ -5462,11 +5521,19 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 )
             )
         elif task == "missile":
-            # Fixed global engagement view; only the inset follows the missile.
+            # Dynamic air-to-air above-the-clouds engagement tracking
             tgt = np.asarray(f["tgt"], dtype=float)
-            ents["me"].set_pos(tuple(p))
+            if ents.get("me") is not None:
+                ents["me"].set_pos(tuple(p))
             for i, m in enumerate(ents["los"]):
                 m.set_pos(tuple(p + (tgt - p) * (i + 1) / (len(ents["los"]) + 1)))
+            mid_m = 0.55 * p + 0.45 * tgt
+            span_m = max(1450.0, min(2600.0, float(np.linalg.norm(tgt - p)) * 1.15 + 950.0))
+            cam.set_pose(
+                pos=tuple(mid_m + np.array((0.0, -span_m, 260.0))),
+                lookat=tuple(mid_m),
+                up=WORLD_UP,
+            )
             # display-only exhaust plume behind the airframe (it flies nose-on
             # to the target, so the tail is away from the line of sight)
             _PLUME = None

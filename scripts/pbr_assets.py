@@ -187,6 +187,37 @@ def _gen_brushed_metal(size: int = 512, base_rgb=(0.74, 0.77, 0.81), seed: int =
 _PBR_CACHE: dict[str, tuple[np.ndarray, np.ndarray]] = {}
 
 
+def _gen_matte_surface(size: int = 512, base_rgb=(0.14, 0.15, 0.17), grain=0.08, seed: int = 505) -> tuple[np.ndarray, np.ndarray]:
+    """Subtle weathered matte asphalt / architectural concrete / marine steel (zero carbon weave!)."""
+    broad = _fbm(size, 6, 4, seed)
+    fine = _fbm(size, 32, 3, seed + 17)
+    base = np.asarray(base_rgb, dtype=np.float32)[None, None, :]
+    mod = 1.0 - grain * 0.5 + grain * (0.65 * broad + 0.35 * fine)
+    diff = base * mod[..., None]
+    h = 0.5 + 0.35 * broad + 0.15 * fine
+    return np.clip(diff * 255.0, 0, 255).astype(np.uint8), _height_to_normal(h.astype(np.float32), strength=1.4)
+
+
+def _gen_curtain_glass(size: int = 512) -> tuple[np.ndarray, np.ndarray]:
+    """Sleek blue-tinted architectural curtain-wall glass with crisp dark aluminum mullions."""
+    yy, xx = np.mgrid[0:size, 0:size]
+    step_x, step_y = size // 8, size // 4
+    gx, gy = xx % step_x, yy % step_y
+    mullion = (gx < 3) | (gy < 3)
+    px, py = xx // step_x, yy // step_y
+    rng = np.random.default_rng(606)
+    pane_var = rng.uniform(-0.025, 0.035, (4, 8)).astype(np.float32)[py, px]
+    sky_grad = (1.0 - (gy / float(step_y))) * 0.06
+    diff = np.zeros((size, size, 3), dtype=np.float32)
+    diff[..., 0] = 0.12 + pane_var * 0.7 + sky_grad * 0.6
+    diff[..., 1] = 0.21 + pane_var * 0.9 + sky_grad * 0.9
+    diff[..., 2] = 0.31 + pane_var * 1.1 + sky_grad * 1.2
+    diff[mullion] = np.array((0.07, 0.08, 0.10), np.float32)
+    h = np.full((size, size), 0.75, dtype=np.float32)
+    h[mullion] = 0.95
+    return np.clip(diff * 255.0, 0, 255).astype(np.uint8), _height_to_normal(h, strength=2.2)
+
+
 def get_pbr_maps(mat_key: str) -> tuple[np.ndarray, np.ndarray] | None:
     """Return cached (diffuse_rgb_u8, normal_rgb_u8) for key aerospace materials."""
     if mat_key in _PBR_CACHE:
@@ -195,10 +226,20 @@ def get_pbr_maps(mat_key: str) -> tuple[np.ndarray, np.ndarray] | None:
         maps = _gen_gold_mli(512)
     elif mat_key == "solar":
         maps = _gen_solar_array(512)
-    elif mat_key in ("carbon", "black", "dark"):
+    elif mat_key in ("carbon", "black"):
         maps = _gen_carbon_weave(512)
+    elif mat_key == "dark":
+        maps = _gen_matte_surface(512, (0.09, 0.10, 0.12), grain=0.10, seed=511)
+    elif mat_key == "asphalt":
+        maps = _gen_matte_surface(512, (0.115, 0.122, 0.134), grain=0.14, seed=523)
+    elif mat_key == "concrete":
+        maps = _gen_matte_surface(512, (0.58, 0.61, 0.65), grain=0.12, seed=541)
+    elif mat_key == "slate":
+        maps = _gen_matte_surface(512, (0.18, 0.21, 0.26), grain=0.10, seed=557)
+    elif mat_key == "curtain":
+        maps = _gen_curtain_glass(512)
     elif mat_key == "white":
-        maps = _gen_aerospace_hull(512, (0.90, 0.92, 0.95), seed=303)
+        maps = _gen_aerospace_hull(512, (0.91, 0.93, 0.96), seed=303)
     elif mat_key == "shell":
         maps = _gen_aerospace_hull(512, (0.76, 0.79, 0.83), seed=319)
     elif mat_key in ("metal", "motor", "grey"):
@@ -211,25 +252,21 @@ def get_pbr_maps(mat_key: str) -> tuple[np.ndarray, np.ndarray] | None:
 
 
 def prepare_pbr_mesh(mesh: trimesh.Trimesh, uv_scale: float = 1.0, crease_deg: float = 42.0) -> trimesh.Trimesh:
-    """Apply distortion-free box-projected UVs and split sharp crease edges.
+    """Apply distortion-free box-projected UVs and crease-preserving vertex welding.
 
-    Splitting vertices across edges sharper than `crease_deg` lets Genesis
-    render with `smooth=True` so cylinders, fuselages, tanks and nose cones
-    are silky smooth while wing edges, solar panels and bulkheads stay crisp.
+    Welding vertices whose position, crease-smoothed normal, and box UV match
+    lets Genesis render curved canopies, fuselages, tanks and NACA wings with
+    silky-smooth PBR shading while keeping sharp wing edges and bulkheads crisp.
     """
     m = mesh.copy()
     if len(m.faces) == 0:
         return m
 
-    # Unshare vertices per face first so we can assign clean box UVs and
-    # selectively weld only smooth adjacent faces.
     verts = m.vertices[m.faces]  # (F, 3, 3)
     fnorm = m.face_normals  # (F, 3)
     abs_n = np.abs(fnorm)
     dom = np.argmax(abs_n, axis=1)  # 0=X, 1=Y, 2=Z
 
-    # Normalize UV scale to mesh bounding extent so small & large models both
-    # get well-proportioned surface paneling.
     ext = float(np.max(m.extents)) if len(m.extents) else 1.0
     inv_s = uv_scale / max(ext * 0.55, 1e-4)
 
@@ -247,12 +284,8 @@ def prepare_pbr_mesh(mesh: trimesh.Trimesh, uv_scale: float = 1.0, crease_deg: f
         uvs[mask_z, :, 0] = verts[mask_z, :, 0] * inv_s
         uvs[mask_z, :, 1] = verts[mask_z, :, 1] * inv_s
 
-    # Compute smooth normals per (original vertex, smooth group) via crease angle
-    # Fast vectorized approach: average face normals of faces sharing the same
-    # original vertex whose angle to the current face normal is <= crease_deg.
     cos_thr = float(np.cos(np.radians(crease_deg)))
     n_verts_orig = len(m.vertices)
-    # Build vertex -> incident faces adjacency
     v_faces: list[list[int]] = [[] for _ in range(n_verts_orig)]
     for fi, tri in enumerate(m.faces):
         v_faces[tri[0]].append(fi)
@@ -272,10 +305,23 @@ def prepare_pbr_mesh(mesh: trimesh.Trimesh, uv_scale: float = 1.0, crease_deg: f
             out_norms[fi, k] = sn / ln if ln > 1e-8 else fn
 
     flat_v = verts.reshape(-1, 3)
-    flat_f = np.arange(len(flat_v), dtype=np.int64).reshape(-1, 3)
     flat_uv = uvs.reshape(-1, 2)
     flat_vn = out_norms.reshape(-1, 3)
 
-    out = trimesh.Trimesh(vertices=flat_v, faces=flat_f, vertex_normals=flat_vn, process=False)
-    out.visual = trimesh.visual.TextureVisuals(uv=flat_uv)
+    # Weld vertices sharing the same position, crease-smoothed normal, and UV
+    # projection axis so Genesis smooth=True interpolates curved surfaces cleanly
+    # with zero box-UV seam stretching.
+    pos_q = np.round(flat_v * 1e4).astype(np.int64)
+    nrm_q = np.round(flat_vn * 20.0).astype(np.int64)
+    dom_q = np.repeat(dom, 3).astype(np.int64)[:, None]
+    keys = np.hstack((pos_q, nrm_q, dom_q))
+    _, first_idx, inv_idx = np.unique(keys, axis=0, return_index=True, return_inverse=True)
+
+    welded_v = flat_v[first_idx]
+    welded_vn = flat_vn[first_idx]
+    welded_uv = flat_uv[first_idx]
+    welded_f = inv_idx.reshape(-1, 3)
+
+    out = trimesh.Trimesh(vertices=welded_v, faces=welded_f, vertex_normals=welded_vn, process=False)
+    out.visual = trimesh.visual.TextureVisuals(uv=welded_uv)
     return out

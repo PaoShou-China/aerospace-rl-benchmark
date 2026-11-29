@@ -65,16 +65,16 @@ The benchmark ships two complementary visualization suites covering all 10 envir
 
 | Suite | Entry point | Outputs | Highlights |
 |---|---|---|---|
-| **HD PBR Mission Replays** | `scripts/visualize.py` | `results/<task>/vis.mp4` (`1440×810` H.264) | Procedural PBR textures (crinkled gold MLI, solar cell arrays, 3K carbon fiber, brushed alloy), scene-matched directional lighting & Earthshine, depth-tested glowing 3D ribbon trails, Mach-diamond plumes, ACES Filmic grading, compact lower-third HUD |
+| **HD PBR Mission Replays** | `scripts/visualize.py` | `results/<task>/vis.mp4` (`1440×810` H.264) | Sculpted NACA-airfoil / Block-5 / AIM-120D / stealth-fighter airframes & bespoke 3D arenas (MoCap studio, glass-tower plaza, alpine valley airfield, ASDS drone ship, cloud-sea intercept), procedural PBR textures, Earthshine, glowing 3D ribbon trails, Mach-diamond plumes, ACES Filmic grading, compact lower-third HUD |
 | **GNC Telemetry & 3D Dashboards** | `scripts/plot_diagnostics.py` | `diagnostics.png`, `diagnostics.pdf`, `diagnostics.html`, `traj.npz` | Task-tailored 3D flight/orbit/attitude sphere + success-threshold tracking plots + named actuator saturation bands + smoothness ($\|\Delta u\|_2$) + Baseline vs. RL `--compare` mode + dark Mission-Control interactive Plotly dashboard |
 
 <table>
   <tr>
-    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/rocket.jpg" alt="Rocket-Landing HD PBR Replay"></a><br><sub><b>Rocket-Landing</b> · Sunset PBR lighting, LZ-1 concrete pad &amp; Mach-diamond burn</sub></td>
-    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/docking.jpg" alt="Space Docking HD PBR Replay"></a><br><sub><b>Space Docking</b> · Orbital sunlight + Earthshine, solar cell PBR &amp; glowing ribbon trail</sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/rocket.jpg" alt="Rocket-Landing HD PBR Replay"></a><br><sub><b>Rocket-Landing</b> · Sunset ocean ASDS drone ship, open-lattice grid fins &amp; Mach-diamond burn</sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/missile.jpg" alt="Missile Intercept HD PBR Replay"></a><br><sub><b>Missile Intercept</b> · 4 km above-the-clouds AIM-120D intercept vs. twin-tail stealth fighter</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/satellite.jpg" alt="Satellite Attitude HD PBR Replay"></a><br><sub><b>Satellite Attitude (CMG)</b> · Wrinkled gold MLI foil, wireframe target cage &amp; attitude sphere</sub></td>
+    <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/assets/posters/docking.jpg" alt="Space Docking HD PBR Replay"></a><br><sub><b>Space Docking</b> · Orbital sunlight + Earthshine, solar cell PBR &amp; glowing ribbon trail</sub></td>
     <td width="50%"><a href="https://paoshou-china.github.io/aerospace-rl-benchmark/#tasks"><img src="showcase/diagnostics/rocket/diagnostics.png" alt="Rocket GNC 3D Diagnostics"></a><br><sub><b>3D + GNC Diagnostics</b> · Publication-ready 5-panel figure &amp; interactive 3D telemetry modal</sub></td>
   </tr>
 </table>
