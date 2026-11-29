@@ -14,19 +14,19 @@ table with Wilson intervals and failure modes is
 [baseline_test_report.md](baseline_test_report.md); the gains and bug fixes
 applied in that pass are listed in §A.7.
 
-| Task | Baseline | Reference success |
-|---|---|---|
-| QuadX-Waypoints | SE(3) geometric control + integral trim | 100% (128 replicas, seed 13, shipped `baseline.json`); 99.7±0.5% over the protocol seeds 7/13/21, held-out 101 = 100% |
-| QuadX-Waypoints | position PID → attitude cascade | 100% (128 replicas, seeds 7/13/21/101; 0 crash / 0 out-of-bounds after the damping retune) |
-| QuadX-Track | CV Kalman filter + fixed-offset SE(3) | 75.8% (128 replicas, seed 13); 79.2±3.5% over the protocol seeds. The task now has SOLID cylinder occluders, so the gap to the pre-change 85.9% is the new collision/visibility constraint |
-| Fixedwing-Waypoints | L1 lateral + TECS longitudinal autopilot | 87.5% (128 replicas, seed 13, 3616-step window); 87.0±3.2% over the protocol seeds |
-| Quadplane-VTOL | SE(3) + forward pusher | 98.4% (128 replicas, seed 13); 98.2±0.5% over the protocol seeds |
-| Rocket-Landing | PDG: ZEM/ZEV braking + virtual-pad manifold + pulse servo | 100% under the v2 criterion (40 Hz, settled contact) |
-| Satellite (CMG) | quaternion PD + Schaub–Junkins damped pseudo-inverse | 100% (128 replicas, all four seeds) |
-| Transfer | Gauss one-step greedy tangential guidance | 100% (128 replicas, all four seeds) |
-| Docking | CWH discrete LQR + shield/fuel derating | 100% (128 replicas, all four seeds) |
-| Rendezvous | two-impulse CWH ZEM/PN, recursive re-solve | 100% (128 replicas, all four seeds) |
-| Missile-Intercept | augmented PN (N = 15) → body-rate commands | 71.1% (128 replicas, seed 13); 77.6±8.1% over the protocol seeds |
+| Task | Baseline | Nominal (calm air) | Disturbed + DR (seed 13) |
+|---|---|---|---:|
+| QuadX-Waypoints | SE(3) geometric control + integral trim | 100% (128 replicas, seed 13); 99.7±0.5% over seeds 7/13/21, held-out 101 = 100% | **78.9%** (`aero="realistic"`, Dryden 0.3, DR) |
+| QuadX-Waypoints | position PID → attitude cascade | 100% (128 replicas, seeds 7/13/21/101; 0 crash / 0 out-of-bounds) | — |
+| QuadX-Track | CV Kalman filter + fixed-offset SE(3) | 75.8% (128 replicas, seed 13); 79.2±3.5% over seeds 7/13/21 | **66.4%** (DR + solid cylinder occluders, visible 90.3%) |
+| Fixedwing-Waypoints | L1 lateral + TECS longitudinal autopilot | 87.5% (128 replicas, seed 13, 3616-step window); 87.0±3.2% over seeds 7/13/21 | **96.9%** (`aero="realistic"`, Dryden 0.3, DR; post-shield fix) |
+| Quadplane-VTOL | SE(3) + forward pusher | 98.4% (128 replicas, seed 13); 98.2±0.5% over seeds 7/13/21 | **85.9%** (`aero="realistic"`, Dryden 0.3, DR) |
+| Rocket-Landing | PDG: ZEM/ZEV braking + virtual-pad manifold + pulse servo | 100% under the v2 criterion (40 Hz, settled contact) | **42.2%** (`aero="realistic"`, v2, DR; **25.8%** with Dryden 0.3) |
+| Satellite (CMG) | quaternion PD + Schaub–Junkins damped pseudo-inverse | 100% (128 replicas, all four seeds) | **100.0%** (inertia + CMG momentum DR) |
+| Transfer | Gauss one-step greedy tangential guidance | 100% (128 replicas, all four seeds) | **100.0%** (`f_max` / `isp` / `mass0` DR) |
+| Docking | CWH discrete LQR + shield/fuel derating | 100% (128 replicas, all four seeds) | **100.0%** (`mass` / `f_max` / `isp` DR) |
+| Rendezvous | two-impulse CWH ZEM/PN, recursive re-solve | 100% (128 replicas, all four seeds) | **96.1%** (`mass` / `f_max` / `isp` DR) |
+| Missile-Intercept | augmented PN (N = 15) → body-rate commands | 71.1% (128 replicas, seed 13); 77.6±8.1% over seeds 7/13/21 | **9.4%** (`aero="realistic"`, seeker noise/radome, DR) |
 
 Numbers are the shipped `results/<task>/baseline.json` artifacts (seed 13,
 128 replicas, nominal plant, calm air). Task-internal variants live in

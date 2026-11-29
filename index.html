@@ -772,21 +772,22 @@
             <tr>
               <th scope="col" data-i18n="baselines.thTask">Task</th>
               <th scope="col" data-i18n="baselines.thCtrl">Classical baseline</th>
-              <th scope="col" class="num" data-i18n="baselines.thSuccess">Success</th>
+              <th scope="col" class="num" data-i18n="baselines.thSuccess">Nominal</th>
+              <th scope="col" class="num" data-i18n="baselines.thDisturbed">Disturbed + DR</th>
               <th scope="col" data-i18n="baselines.thCond">Evaluation window &amp; notes</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td>QuadX-Waypoints</td><td class="ctrl" data-i18n="ctrl.quadx">SE(3) geometric control + integral trim</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.quadx">128 replicas, seed 13 · protocol mean 99.7% · cascade PID arm 100%</td></tr>
-            <tr><td>QuadX-Track</td><td class="ctrl" data-i18n="ctrl.quadx_track">CV Kalman filter + fixed-offset SE(3)</td><td class="num"><span class="rate-cell"><span>75.8%</span><span class="rate-bar mid"><i style="width:75.8%"></i></span></span></td><td class="cond" data-i18n="cond.quadx_track">128 replicas, seed 13 · visible-time fraction 94.4% · solid occluders</td></tr>
-            <tr><td>Fixedwing-Waypoints</td><td class="ctrl" data-i18n="ctrl.fixedwing">L1 lateral + TECS longitudinal autopilot</td><td class="num"><span class="rate-cell"><span>87.5%</span><span class="rate-bar"><i style="width:87.5%"></i></span></span></td><td class="cond" data-i18n="cond.fixedwing">128 replicas, seed 13 · full 3616-step window</td></tr>
-            <tr><td>Quadplane-VTOL</td><td class="ctrl" data-i18n="ctrl.quadplane">SE(3) + forward pusher</td><td class="num"><span class="rate-cell"><span>98.4%</span><span class="rate-bar high"><i style="width:98.4%"></i></span></span></td><td class="cond" data-i18n="cond.quadplane">128 replicas, seed 13 · protocol mean 98.2%</td></tr>
-            <tr><td>Rocket-Landing</td><td class="ctrl" data-i18n="ctrl.rocket">ZEM/PN PDG + virtual pad + pulse servo</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.rocket">v2 criterion · 40 Hz · settled for 2 s</td></tr>
-            <tr><td>Missile-Intercept</td><td class="ctrl" data-i18n="ctrl.missile">Augmented PN (N = 15) → body-rate commands</td><td class="num"><span class="rate-cell"><span>71.1%</span><span class="rate-bar mid"><i style="width:71.1%"></i></span></span></td><td class="cond" data-i18n="cond.missile">128 replicas, seed 13 · protocol mean 77.6%</td></tr>
-            <tr><td>Satellite Attitude</td><td class="ctrl" data-i18n="ctrl.satellite">Quaternion PD + Schaub–Junkins damped pseudo-inverse</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.satellite">128 replicas, seed 13</td></tr>
-            <tr><td>Low-Thrust Transfer</td><td class="ctrl" data-i18n="ctrl.transfer">Gauss one-step greedy tangential guidance</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.transfer">128 replicas, seed 13 · terminal return 0.769</td></tr>
-            <tr><td>Space Docking</td><td class="ctrl" data-i18n="ctrl.docking">CWH discrete LQR + shield / fuel derating</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.docking">128 replicas, seed 13 · 288-step window</td></tr>
-            <tr><td>Space Rendezvous</td><td class="ctrl" data-i18n="ctrl.rendezvous">Two-impulse CWH ZEM/PN, recursive re-solve</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.rendezvous">128 replicas, seed 13 · 608-step window</td></tr>
+            <tr><td>QuadX-Waypoints</td><td class="ctrl" data-i18n="ctrl.quadx">SE(3) geometric control + integral trim</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="num"><span class="rate-cell"><span>78.9%</span><span class="rate-bar"><i style="width:78.9%"></i></span></span></td><td class="cond" data-i18n="cond.quadx">128 replicas, seed 13 · realistic aero + Dryden 0.3 + DR</td></tr>
+            <tr><td>QuadX-Track</td><td class="ctrl" data-i18n="ctrl.quadx_track">CV Kalman filter + fixed-offset SE(3)</td><td class="num"><span class="rate-cell"><span>75.8%</span><span class="rate-bar mid"><i style="width:75.8%"></i></span></span></td><td class="num"><span class="rate-cell"><span>66.4%</span><span class="rate-bar mid"><i style="width:66.4%"></i></span></span></td><td class="cond" data-i18n="cond.quadx_track">128 replicas, seed 13 · DR + solid occluders (visible 90.3%)</td></tr>
+            <tr><td>Fixedwing-Waypoints</td><td class="ctrl" data-i18n="ctrl.fixedwing">L1 lateral + TECS longitudinal autopilot</td><td class="num"><span class="rate-cell"><span>87.5%</span><span class="rate-bar"><i style="width:87.5%"></i></span></span></td><td class="num"><span class="rate-cell"><span>96.9%</span><span class="rate-bar high"><i style="width:96.9%"></i></span></span></td><td class="cond" data-i18n="cond.fixedwing">128 replicas, seed 13 · 3616-step window · realistic aero + Dryden 0.3 + DR</td></tr>
+            <tr><td>Quadplane-VTOL</td><td class="ctrl" data-i18n="ctrl.quadplane">SE(3) + forward pusher</td><td class="num"><span class="rate-cell"><span>98.4%</span><span class="rate-bar high"><i style="width:98.4%"></i></span></span></td><td class="num"><span class="rate-cell"><span>85.9%</span><span class="rate-bar"><i style="width:85.9%"></i></span></span></td><td class="cond" data-i18n="cond.quadplane">128 replicas, seed 13 · realistic aero + Dryden 0.3 + DR</td></tr>
+            <tr><td>Rocket-Landing</td><td class="ctrl" data-i18n="ctrl.rocket">ZEM/PN PDG + virtual pad + pulse servo</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="num"><span class="rate-cell"><span>42.2%</span><span class="rate-bar mid"><i style="width:42.2%"></i></span></span></td><td class="cond" data-i18n="cond.rocket">v2 criterion · 40 Hz · settled 2 s · realistic aero + DR (Dryden 0.3: 25.8%)</td></tr>
+            <tr><td>Missile-Intercept</td><td class="ctrl" data-i18n="ctrl.missile">Augmented PN (N = 15) → body-rate commands</td><td class="num"><span class="rate-cell"><span>71.1%</span><span class="rate-bar mid"><i style="width:71.1%"></i></span></span></td><td class="num"><span class="rate-cell"><span>9.4%</span><span class="rate-bar mid"><i style="width:9.4%"></i></span></span></td><td class="cond" data-i18n="cond.missile">128 replicas, seed 13 · realistic aero + seeker noise/radome + DR</td></tr>
+            <tr><td>Satellite Attitude</td><td class="ctrl" data-i18n="ctrl.satellite">Quaternion PD + Schaub–Junkins damped pseudo-inverse</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.satellite">128 replicas, seed 13 · inertia + CMG momentum DR</td></tr>
+            <tr><td>Low-Thrust Transfer</td><td class="ctrl" data-i18n="ctrl.transfer">Gauss one-step greedy tangential guidance</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.transfer">128 replicas, seed 13 · thrust/Isp/mass DR · terminal return 0.78</td></tr>
+            <tr><td>Space Docking</td><td class="ctrl" data-i18n="ctrl.docking">CWH discrete LQR + shield / fuel derating</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="cond" data-i18n="cond.docking">128 replicas, seed 13 · mass/thrust/Isp DR · 288-step window</td></tr>
+            <tr><td>Space Rendezvous</td><td class="ctrl" data-i18n="ctrl.rendezvous">Two-impulse CWH ZEM/PN, recursive re-solve</td><td class="num"><span class="rate-cell"><span>100%</span><span class="rate-bar high"><i style="width:100%"></i></span></span></td><td class="num"><span class="rate-cell"><span>96.1%</span><span class="rate-bar high"><i style="width:96.1%"></i></span></span></td><td class="cond" data-i18n="cond.rendezvous">128 replicas, seed 13 · mass/thrust/Isp DR · 608-step window</td></tr>
           </tbody>
         </table>
       </div>
@@ -984,9 +985,9 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
       "baselines.title": "Reference points, not a leaderboard",
       "baselines.intro": "Each task ships one default classical controller, evaluated on the same environment, reward and success criterion as the learned policy. Replica counts, seeds and windows come from the recorded <code>results/&lt;task&gt;/baseline.json</code> artifacts.",
       "baselines.tableAria": "Baseline success rates by task",
-      "baselines.caption": "Default classical controller per task, with the evaluation window recorded in the repository.",
+      "baselines.caption": "Default classical controller per task: nominal calm-air plant vs. disturbed plant (realistic aero, Dryden turbulence, domain randomization).",
       "baselines.thTask": "Task", "baselines.thCtrl": "Classical baseline",
-      "baselines.thSuccess": "Success", "baselines.thCond": "Evaluation window & notes",
+      "baselines.thSuccess": "Nominal", "baselines.thDisturbed": "Disturbed + DR", "baselines.thCond": "Evaluation window & notes",
       "ctrl.quadx": "SE(3) geometric control + integral trim",
       "ctrl.quadx_track": "CV Kalman filter + fixed-offset SE(3)",
       "ctrl.fixedwing": "L1 lateral + TECS longitudinal autopilot",
@@ -997,16 +998,16 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
       "ctrl.transfer": "Gauss one-step greedy tangential guidance",
       "ctrl.docking": "CWH discrete LQR + shield / fuel derating",
       "ctrl.rendezvous": "Two-impulse CWH ZEM/PN, recursive re-solve",
-      "cond.quadx": "128 replicas, seed 13 · protocol mean 99.7% · cascade PID arm 100%",
-      "cond.quadx_track": "128 replicas, seed 13 · visible-time fraction 94.4% · solid occluders",
-      "cond.fixedwing": "128 replicas, seed 13 · full 3616-step window",
-      "cond.quadplane": "128 replicas, seed 13 · protocol mean 98.2%",
-      "cond.rocket": "v2 criterion · 40 Hz · settled for 2 s",
-      "cond.missile": "128 replicas, seed 13 · protocol mean 77.6%",
-      "cond.satellite": "128 replicas, seed 13",
-      "cond.transfer": "128 replicas, seed 13 · terminal return 0.769",
-      "cond.docking": "128 replicas, seed 13 · 288-step window",
-      "cond.rendezvous": "128 replicas, seed 13 · 608-step window",
+      "cond.quadx": "128 replicas, seed 13 · realistic aero + Dryden 0.3 + DR",
+      "cond.quadx_track": "128 replicas, seed 13 · DR + solid occluders (visible 90.3%)",
+      "cond.fixedwing": "128 replicas, seed 13 · 3616-step window · realistic aero + Dryden 0.3 + DR",
+      "cond.quadplane": "128 replicas, seed 13 · realistic aero + Dryden 0.3 + DR",
+      "cond.rocket": "v2 criterion · 40 Hz · settled 2 s · realistic aero + DR (Dryden 0.3: 25.8%)",
+      "cond.missile": "128 replicas, seed 13 · realistic aero + seeker noise/radome + DR",
+      "cond.satellite": "128 replicas, seed 13 · inertia + CMG momentum DR",
+      "cond.transfer": "128 replicas, seed 13 · thrust/Isp/mass DR · terminal return 0.78",
+      "cond.docking": "128 replicas, seed 13 · mass/thrust/Isp DR · 288-step window",
+      "cond.rendezvous": "128 replicas, seed 13 · mass/thrust/Isp DR · 608-step window",
       "baselines.hint": "Scroll horizontally to see all columns →",
       "baselines.note1": "Within one task, a higher rate is better. Across tasks these numbers are not a unified ranking: the environments, horizons and success criteria differ.",
       "baselines.note2": "<b>Version note.</b> The rocket v1 instantaneous rates quoted in older notes (82.8% / 84.1%) are not comparable with the v2 settled criterion: 40 Hz and two continuous seconds of pad contact, low speed and low spin.",
@@ -1108,9 +1109,9 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
       "baselines.title": "参考点，不是排行榜",
       "baselines.intro": "每个任务随附一个默认经典控制器，在与策略相同的环境、奖励和成功判据下评测。副本数、随机种子与评测窗口来自仓库记录的 <code>results/&lt;task&gt;/baseline.json</code>。",
       "baselines.tableAria": "各任务基线成功率",
-      "baselines.caption": "每个任务的默认经典控制器，以及仓库中记录的评测窗口。",
+      "baselines.caption": "每个任务的默认经典控制器：标称无扰动 vs 带扰动（高保真气动、Dryden 湍流、域随机化）。",
       "baselines.thTask": "任务", "baselines.thCtrl": "经典基线",
-      "baselines.thSuccess": "参考成功率", "baselines.thCond": "评测窗口与备注",
+      "baselines.thSuccess": "标称无扰动", "baselines.thDisturbed": "带扰动 + DR", "baselines.thCond": "评测条件与备注",
       "ctrl.quadx": "SE(3) 几何控制 + 积分配平",
       "ctrl.quadx_track": "常速卡尔曼滤波 + 固定偏置 SE(3)",
       "ctrl.fixedwing": "L1 横向制导 + TECS 纵向自动驾驶仪",
@@ -1121,16 +1122,16 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
       "ctrl.transfer": "Gauss 单步贪心切向制导",
       "ctrl.docking": "CWH 离散 LQR + 安全盾 / 燃料降额",
       "ctrl.rendezvous": "双脉冲 CWH ZEM/PN，递推重解",
-      "cond.quadx": "128 个副本，随机种子 13 · 多种子协议均值 99.7% · 级联 PID 臂 100%",
-      "cond.quadx_track": "128 个副本，随机种子 13 · 可见时间占比 94.4% · 实体遮挡物",
-      "cond.fixedwing": "128 个副本，随机种子 13 · 完整 3616 步窗口",
-      "cond.quadplane": "128 个副本，随机种子 13 · 多种子协议均值 98.2%",
-      "cond.rocket": "v2 判据 · 40 Hz · 连续停稳 2 s",
-      "cond.missile": "128 个副本，随机种子 13 · 多种子协议均值 77.6%",
-      "cond.satellite": "128 个副本，随机种子 13",
-      "cond.transfer": "128 个副本，随机种子 13 · 终端返回 0.769",
-      "cond.docking": "128 个副本，随机种子 13 · 288 步窗口",
-      "cond.rendezvous": "128 个副本，随机种子 13 · 608 步窗口",
+      "cond.quadx": "128 个副本，随机种子 13 · 高保真气动 + Dryden 0.3 + DR",
+      "cond.quadx_track": "128 个副本，随机种子 13 · DR + 实体遮挡物（可见占比 90.3%）",
+      "cond.fixedwing": "128 个副本，随机种子 13 · 3616 步窗口 · 高保真气动 + Dryden 0.3 + DR",
+      "cond.quadplane": "128 个副本，随机种子 13 · 高保真气动 + Dryden 0.3 + DR",
+      "cond.rocket": "v2 判据 · 40 Hz · 停稳 2 s · 高保真气动 + DR（加 Dryden 0.3 为 25.8%）",
+      "cond.missile": "128 个副本，随机种子 13 · 高保真气动 + 寻的头噪声/雷达罩误差 + DR",
+      "cond.satellite": "128 个副本，随机种子 13 · 惯量 + CMG 动量 DR",
+      "cond.transfer": "128 个副本，随机种子 13 · 推力/比冲/质量 DR · 终端返回 0.78",
+      "cond.docking": "128 个副本，随机种子 13 · 质量/推力/比冲 DR · 288 步窗口",
+      "cond.rendezvous": "128 个副本，随机种子 13 · 质量/推力/比冲 DR · 608 步窗口",
       "baselines.hint": "左右滑动查看全部列 →",
       "baselines.note1": "同一任务内，成功率越高越好。跨任务之间这些数字不构成统一排名：环境、时间尺度与成功判据都不同。",
       "baselines.note2": "<b>版本说明。</b>旧笔记中的火箭 v1 瞬时成功率（82.8% / 84.1%）不能与 v2 停稳判据直接比较：v2 要求 40 Hz 采样下连续 2 秒满足触垫、低速与低角速率。",

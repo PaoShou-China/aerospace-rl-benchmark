@@ -12,19 +12,19 @@
 [baseline_test_report.md](baseline_test_report.md)；本轮应用的增益调整与回归修复
 见 §A.7。
 
-| 任务 | 基线 | 参考成功率 |
-|---|---|---|
-| QuadX-Waypoints | SE(3) 几何控制 + 积分配平 | 100%（128 副本，seed 13，shipped `baseline.json`）；协议种子 7/13/21 均值 99.7±0.5%，留出 101 = 100% |
-| QuadX-Waypoints | 位置 PID → 姿态级联 | 100%（128 副本，seed 7/13/21/101；阻尼重调后 0 碰撞 / 0 出界） |
-| QuadX-Track | CV 卡尔曼滤波 + 固定偏移 SE(3) | 75.8%（128 副本，seed 13）；协议种子均值 79.2±3.5%。任务现在包含**实体**圆柱遮挡物，与改动前 85.9% 的差距来自新增的碰撞/可见性约束 |
-| Fixedwing-Waypoints | L1 横向 + TECS 纵向自驾 | 87.5%（128 副本，seed 13，3616 步窗口）；协议种子均值 87.0±3.2% |
-| Quadplane-VTOL | SE(3) + 前向推进器 | 98.4%（128 副本，seed 13）；协议种子均值 98.2±0.5% |
-| Rocket-Landing | PDG：ZEM/ZEV 制动 + 虚拟平台流形 + 脉冲伺服 | v2 判据下 100%（40 Hz，稳定停稳接触） |
-| Satellite (CMG) | 四元数 PD + Schaub–Junkins 阻尼伪逆 | 100%（128 副本，四个种子） |
-| Transfer | Gauss 单步贪心切向制导 | 100%（128 副本，四个种子） |
-| Docking | CWH 离散 LQR + 护栏/燃料降额 | 100%（128 副本，四个种子） |
-| Rendezvous | 两脉冲 CWH ZEM/PN，递归重解 | 100%（128 副本，四个种子） |
-| Missile-Intercept | 增广比例导引（N = 15）→ 体轴角速率指令 | 71.1%（128 副本，seed 13）；协议种子均值 77.6±8.1% |
+| 任务 | 基线 | 标称无扰动（静风） | 带扰动 + DR（seed 13） |
+|---|---|---|---:|
+| QuadX-Waypoints | SE(3) 几何控制 + 积分配平 | 100%（128 副本，seed 13）；协议种子 7/13/21 均值 99.7±0.5%，留出 101 = 100% | **78.9%**（`aero="realistic"`，Dryden 0.3，DR） |
+| QuadX-Waypoints | 位置 PID → 姿态级联 | 100%（128 副本，seed 7/13/21/101；0 碰撞 / 0 出界） | — |
+| QuadX-Track | CV 卡尔曼滤波 + 固定偏移 SE(3) | 75.8%（128 副本，seed 13）；协议种子均值 79.2±3.5% | **66.4%**（DR + 实体圆柱遮挡物，可见占比 90.3%） |
+| Fixedwing-Waypoints | L1 横向 + TECS 纵向自驾 | 87.5%（128 副本，seed 13，3616 步窗口）；协议种子均值 87.0±3.2% | **96.9%**（`aero="realistic"`，Dryden 0.3，DR；修复护盾符号后） |
+| Quadplane-VTOL | SE(3) + 前向推进器 | 98.4%（128 副本，seed 13）；协议种子均值 98.2±0.5% | **85.9%**（`aero="realistic"`，Dryden 0.3，DR） |
+| Rocket-Landing | PDG：ZEM/ZEV 制动 + 虚拟平台流形 + 脉冲伺服 | v2 判据下 100%（40 Hz，稳定停稳接触） | **42.2%**（`aero="realistic"`，v2，DR；加 Dryden 0.3 为 **25.8%**） |
+| Satellite (CMG) | 四元数 PD + Schaub–Junkins 阻尼伪逆 | 100%（128 副本，四个种子） | **100.0%**（惯量 + CMG 动量 DR） |
+| Transfer | Gauss 单步贪心切向制导 | 100%（128 副本，四个种子） | **100.0%**（`f_max` / `isp` / `mass0` DR） |
+| Docking | CWH 离散 LQR + 护栏/燃料降额 | 100%（128 副本，四个种子） | **100.0%**（`mass` / `f_max` / `isp` DR） |
+| Rendezvous | 两脉冲 CWH ZEM/PN，递归重解 | 100%（128 副本，四个种子） | **96.1%**（`mass` / `f_max` / `isp` DR） |
+| Missile-Intercept | 增广比例导引（N = 15）→ 体轴角速率指令 | 71.1%（128 副本，seed 13）；协议种子均值 77.6±8.1% | **9.4%**（`aero="realistic"`，寻的头噪声/雷达罩误差，DR） |
 
 表中数字来自随仓库发布的 `results/<task>/baseline.json`（seed 13、128 副本、标称
 plant、静风）；任务内变体位于 `results/<task>/baselines/`。
