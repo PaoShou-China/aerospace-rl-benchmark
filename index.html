@@ -80,21 +80,21 @@
   .brand:hover{text-decoration:none;color:#fff}
   .brand img{width:34px;height:34px;border-radius:6px}
   .brand em{font-style:normal;color:#c9d8eb;font-weight:400}
-  .nav{display:flex;gap:28px;margin-left:auto;font-size:12.5px}
+  .nav{display:flex;gap:28px;margin-left:auto;font-size:14px}
   .nav a{color:#e0e9f5;letter-spacing:0}
   .nav a:hover{color:#fff;text-decoration:none}
   .header-actions{display:flex;align-items:center;gap:14px;margin-left:auto}
   .nav + .header-actions{margin-left:0}
   .ghost-link{
-    display:inline-flex;align-items:center;gap:6px;padding:6px 11px;
+    display:inline-flex;align-items:center;gap:6px;padding:7px 12px;
     border:1px solid rgba(238,244,248,.24);border-radius:5px;
-    color:#fff;font-size:12.5px;font-weight:500;line-height:1;
+    color:#fff;font-size:14px;font-weight:500;line-height:1;
   }
   .ghost-link:hover{border-color:rgba(103,215,242,.62);text-decoration:none}
   .lang{display:inline-flex;border:1px solid rgba(238,244,248,.22);border-radius:5px;overflow:hidden;flex:none}
   .lang button{
     appearance:none;border:0;background:transparent;color:#d4e2f3;
-    font:inherit;font-size:12px;padding:8px 11px;cursor:pointer;line-height:1;white-space:nowrap;
+    font:inherit;font-size:13.5px;padding:8px 11px;cursor:pointer;line-height:1;white-space:nowrap;
   }
   .lang button + button{border-left:1px solid rgba(238,244,248,.18)}
   .lang button[aria-pressed="true"]{background:#ffffff;color:#003f7d}
@@ -131,7 +131,7 @@
   .hero::before,.hero::after{display:none}
   .hero-grid{position:relative;z-index:1;display:grid;grid-template-columns:1fr;gap:36px;align-items:center}
   .eyebrow{
-    font-family:var(--sans);font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;
+    font-family:var(--sans);font-size:13.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;
     color:var(--cyan);margin:0 0 20px;
   }
   html[lang="zh-CN"] .eyebrow{letter-spacing:.08em}
@@ -150,7 +150,7 @@
   .btn:hover{background:var(--cyan-bright);border-color:var(--cyan-bright);box-shadow:0 0 28px rgba(103,215,242,.24);text-decoration:none}
   .btn.ghost{background:transparent;border-color:rgba(238,244,248,.3);color:var(--ink);font-weight:500}
   .btn.ghost:hover{background:rgba(103,215,242,.07);border-color:rgba(103,215,242,.6);box-shadow:none}
-  .hero-meta{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);margin:0;letter-spacing:.02em}
+  .hero-meta{font-family:var(--mono);font-size:13.5px;color:var(--ink-3);margin:0;letter-spacing:.02em}
   .hero-stats{
     display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;
     max-width:860px;margin:10px auto 0;padding:18px 22px;
@@ -160,14 +160,14 @@
   .hero-stat{text-align:center;padding:2px 8px}
   .hero-stat + .hero-stat{border-left:1px solid var(--line-soft)}
   .hero-stat strong{display:block;font-size:24px;line-height:1.15;color:var(--cyan-bright);letter-spacing:-.02em}
-  .hero-stat span{display:block;margin-top:4px;font-size:12px;color:var(--ink-3)}
+  .hero-stat span{display:block;margin-top:4px;font-size:13.5px;color:var(--ink-3)}
   @media (max-width:720px){
     .hero-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px}
     .hero-stat + .hero-stat{border-left:0}
   }
   .hero-art{margin:0;position:relative;grid-row:1}.hero-copy{text-align:center;max-width:1000px;margin:0 auto}.hero-copy .lede{margin-left:auto;margin-right:auto}.hero-copy .cta{justify-content:center}
   .hero-art img{width:100%;height:auto;border-radius:4px;border:1px solid #ccd8e7;box-shadow:0 12px 32px rgba(0,54,110,.12)}
-  .hero-art figcaption{margin-top:10px;font-size:11px;color:var(--ink-3);text-align:right}
+  .hero-art figcaption{margin-top:10px;font-size:13.5px;color:var(--ink-3);text-align:right}
   @media (max-width:980px){
     .hero{padding:56px 0 58px}
     .hero-grid{grid-template-columns:1fr;gap:40px}
@@ -177,11 +177,11 @@
     .hero-art figcaption{text-align:left}
   }
   @media (max-width:520px){
-    :root{--gutter:20px;--space-6:64px}.hero{padding:24px 0 40px}.hero-grid{gap:28px}.hero-copy{text-align:left}.hero-copy .cta{justify-content:flex-start}.hero-art img{border-radius:8px}.sec-head{margin-bottom:34px}.gallery{gap:22px}.hero-meta{font-size:10px;line-height:1.8}.brand{font-size:13px}
+    :root{--gutter:20px;--space-6:64px}.hero{padding:24px 0 40px}.hero-grid{gap:28px}.hero-copy{text-align:left}.hero-copy .cta{justify-content:flex-start}.hero-art img{border-radius:8px}.sec-head{margin-bottom:34px}.gallery{gap:22px}.hero-meta{font-size:13px;line-height:1.8}.brand{font-size:14px}
     h1{font-size:clamp(34px,9.2vw,44px)}
     .lede{font-size:17px}
     .btn{font-size:15px;padding:12px 20px}
-    .hero-art figcaption{font-size:11.5px}
+    .hero-art figcaption{font-size:13px}
   }
 
   /* ---------- sections ---------- */
@@ -189,7 +189,7 @@
   #tasks,#baselines,#acknowledgments{background:var(--bg-alt);border-top:1px solid var(--line-soft)}
   #design,#start{background:var(--bg);border-top:1px solid var(--line-soft)}
   .kicker{
-    font-family:var(--sans);font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;
+    font-family:var(--sans);font-size:13.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
     color:var(--cyan);margin:0 0 14px;
   }
   html[lang="zh-CN"] .kicker{letter-spacing:.06em}
@@ -198,12 +198,12 @@
   .sec-intro{color:var(--ink-2);font-size:19px;line-height:1.5;margin:20px 0 0;max-width:64ch}
   html[lang="zh-CN"] .sec-intro{letter-spacing:.01em}
   .group-title{
-    display:flex;align-items:baseline;gap:10px;font-size:13px;font-weight:600;
-    color:var(--ink-3);text-transform:uppercase;letter-spacing:.09em;
+    display:flex;align-items:baseline;gap:10px;font-size:14.5px;font-weight:600;
+    color:var(--ink-3);text-transform:uppercase;letter-spacing:.08em;
     margin:56px 0 20px;padding:0;
   }
   html[lang="zh-CN"] .group-title{letter-spacing:.04em}
-  .group-title .count{font-family:var(--mono);font-size:11px;color:var(--ink-3);letter-spacing:.02em}
+  .group-title .count{font-family:var(--mono);font-size:13.5px;color:var(--ink-3);letter-spacing:.02em}
   .group-title:first-of-type{margin-top:0}
 
   /* ---------- task gallery ---------- */
@@ -224,9 +224,9 @@
   .poster:hover img{transform:scale(1.028)}
   .task-badge{
     position:absolute;top:12px;left:12px;z-index:2;pointer-events:none;
-    padding:4px 8px;border-radius:4px;background:rgba(4,12,24,.76);
-    border:1px solid rgba(103,215,242,.38);color:#e2f1ff;
-    font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.04em;
+    padding:5px 10px;border-radius:5px;background:rgba(4,12,24,.82);
+    border:1px solid rgba(103,215,242,.42);color:#e6f4ff;
+    font-family:var(--mono);font-size:13px;font-weight:600;letter-spacing:.03em;
     -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
   }
   .poster::after{
@@ -250,20 +250,20 @@
   .lightbox{position:fixed;inset:0;z-index:90;background:rgba(2,7,12,.94);display:flex;align-items:center;justify-content:center;padding:24px}
   .lightbox video,.lightbox img{max-width:96vw;max-height:88vh;width:auto;height:auto;border-radius:8px;background:#000;box-shadow:0 24px 80px rgba(0,0,0,.55)}
   .lightbox img{background:#f8fafc;object-fit:contain}
-  .lightbox .lb-close{position:absolute;top:20px;right:24px;appearance:none;border:1px solid rgba(238,244,248,.35);background:rgba(8,20,32,.85);color:#eef4f8;border-radius:5px;padding:8px 12px;font:inherit;font-size:12px;cursor:pointer}
+  .lightbox .lb-close{position:absolute;top:20px;right:24px;appearance:none;border:1px solid rgba(238,244,248,.35);background:rgba(8,20,32,.85);color:#eef4f8;border-radius:5px;padding:8px 14px;font:inherit;font-size:14px;cursor:pointer}
   .task-body{padding:27px 28px 24px;display:flex;flex-direction:column;flex:1;min-width:0}
-  .cat{font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin:0 0 8px}
+  .cat{font-size:13.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin:0 0 8px}
   html[lang="zh-CN"] .cat{letter-spacing:.04em}
   .task h3{font-size:22px;line-height:1.2;color:var(--ink);margin:0 0 9px}
-  .task .desc{color:var(--ink-2);font-size:15px;line-height:1.75;margin:0 0 18px}
-  .spec{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);margin:auto 0 0;padding-top:14px;letter-spacing:.01em}
+  .task .desc{color:var(--ink-2);font-size:15.5px;line-height:1.75;margin:0 0 18px}
+  .spec{font-family:var(--mono);font-size:13.5px;color:var(--ink-3);margin:auto 0 0;padding-top:14px;letter-spacing:.01em}
   .spec span{white-space:nowrap}
   .spec span + span::before{content:" · ";color:rgba(103,215,242,.32)}
   .task-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line-soft)}
   .pill-btn{
-    display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:5px;
+    display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:5px;
     border:1px solid var(--line);background:#f8fafc;color:var(--ink);
-    font:inherit;font-size:12px;font-weight:600;line-height:1.2;cursor:pointer;
+    font:inherit;font-size:13.5px;font-weight:600;line-height:1.2;cursor:pointer;
     transition:border-color .18s ease,background .18s ease,color .18s ease;
   }
   .pill-btn:hover{border-color:var(--cyan);background:#eaf2fa;color:var(--cyan-bright);text-decoration:none}
@@ -282,13 +282,13 @@
   .diag-mode{display:inline-flex;border:1px solid #334155;border-radius:6px;overflow:hidden;background:#0b1120}
   .diag-mode button{
     appearance:none;border:0;background:transparent;color:#cbd5e1;
-    font:inherit;font-size:12px;font-weight:600;padding:6px 12px;cursor:pointer;
+    font:inherit;font-size:13.5px;font-weight:600;padding:7px 14px;cursor:pointer;
   }
   .diag-mode button + button{border-left:1px solid #334155}
   .diag-mode button.active{background:#00549d;color:#fff}
   .diag-modal-close{
     appearance:none;border:1px solid rgba(238,244,248,.32);background:transparent;
-    color:#e2e8f0;border-radius:5px;padding:6px 11px;font:inherit;font-size:12px;cursor:pointer;
+    color:#e2e8f0;border-radius:5px;padding:7px 12px;font:inherit;font-size:13.5px;cursor:pointer;
   }
   .diag-modal-close:hover{background:rgba(255,255,255,.1)}
   .diag-modal-body{overflow:auto;background:#0b1120}
@@ -300,7 +300,7 @@
   .copy-btn{
     position:absolute;top:12px;right:12px;appearance:none;
     border:1px solid var(--line);background:#fff;color:var(--ink-2);
-    border-radius:5px;padding:5px 10px;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;
+    border-radius:5px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;
     transition:all .15s ease;
   }
   .copy-btn:hover{border-color:var(--cyan);color:var(--cyan-bright)}
@@ -337,7 +337,7 @@
   .principle{border-top:1px solid var(--line);padding-top:26px}
   .principle .n{display:flex;align-items:center;gap:10px;color:var(--cyan);margin:0 0 14px}
   .principle .n svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
-  .principle .n .num{font-family:var(--mono);font-size:11.5px;color:var(--ink-3)}
+  .principle .n .num{font-family:var(--mono);font-size:13.5px;color:var(--ink-3)}
   .principle h3{font-size:25px;line-height:1.2;margin:0 0 12px}
   .principle p{font-size:16px;line-height:1.8;color:var(--ink-2);margin:0}
   .principle p code{font-size:.9em}
@@ -354,10 +354,10 @@
     padding:8px 24px;margin-top:8px;
     overflow-x:auto;box-shadow:none;
   }
-  table{border-collapse:collapse;width:100%;min-width:840px;font-size:14px}
-  caption{text-align:left;font-size:12.5px;color:var(--ink-3);padding:14px 0 10px}
+  table{border-collapse:collapse;width:100%;min-width:840px;font-size:14.5px}
+  caption{text-align:left;font-size:13.5px;color:var(--ink-3);padding:14px 0 10px}
   th,td{text-align:left;vertical-align:top;padding:17px 16px 17px 0;border-bottom:1px solid var(--line-soft)}
-  thead th{font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);border-bottom:1px solid var(--line)}
+  thead th{font-size:13px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);border-bottom:1px solid var(--line)}
   tbody tr:last-child td{border-bottom:0}
   th.num,td.num{text-align:right;padding-right:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
   td.num{font-size:15px;font-weight:600;color:var(--cyan-bright)}
@@ -368,8 +368,8 @@
   .rate-bar.mid i{background:linear-gradient(90deg,#d97706,#f59e0b)}
   td:first-child{color:var(--ink);white-space:nowrap;font-weight:500}
   td.ctrl{color:var(--ink-2);min-width:230px}
-  td.cond{color:var(--ink-3);font-size:12.5px;min-width:260px}
-  .table-hint{display:none;font-size:12px;color:var(--ink-3);margin:12px 0 0}
+  td.cond{color:var(--ink-3);font-size:13.5px;min-width:260px}
+  .table-hint{display:none;font-size:13.5px;color:var(--ink-3);margin:12px 0 0}
   @media (max-width:760px){.table-hint{display:block}}
   .notes{margin:26px auto 0;font-size:13.5px;line-height:1.55;color:var(--ink-3);max-width:82ch}
   .notes p{margin:0 0 .55em}
@@ -389,14 +389,14 @@
   .docs li{border-bottom:1px solid var(--line-soft)}
   .docs a{display:flex;justify-content:space-between;gap:16px;color:var(--ink);font-size:14.5px;padding:12px 0}
   .docs a:hover{text-decoration:none;color:var(--cyan)}
-  .docs .d{font-size:12.5px;color:var(--ink-3);white-space:nowrap}
+  .docs .d{font-size:13.5px;color:var(--ink-3);white-space:nowrap}
   @media (max-width:860px){.start-grid{grid-template-columns:1fr;gap:40px}}
 
   /* ---------- acknowledgments ---------- */
   .ack-feature{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:30px 34px;margin:0 0 42px;background:#e7eff8;border:1px solid #b7cce3;border-left:5px solid #00549d;border-radius:6px}.ack-feature .kicker{margin-bottom:10px}.ack-feature h3{font-size:30px;margin-bottom:10px}.ack-feature h3 a{color:#003f7d}.ack-feature p:last-child{margin:0;color:#4e6078;font-size:15px}.ack-feature .btn{flex-shrink:0}@media(max-width:600px){.ack-feature{align-items:flex-start;flex-direction:column;padding:24px}.ack-feature h3{font-size:26px}}
 
   .ack-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:44px;margin-top:8px}
-  .ack-grid h3{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin:0 0 12px}
+  .ack-grid h3{font-size:13.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin:0 0 12px}
   .ack-grid ul{list-style:none;margin:0;padding:0;font-size:15px;color:var(--ink-2)}
   .ack-grid li{padding:3px 0}
   .ack-grid a{color:var(--ink-2)}
@@ -404,11 +404,11 @@
   @media (max-width:760px){.ack-grid{grid-template-columns:1fr;gap:30px}}
 
   /* ---------- footer ---------- */
-  footer{padding:34px 0;background:#eaf0f7;border-top:1px solid var(--line-soft);color:var(--ink-3);font-size:12px}
+  footer{padding:34px 0;background:#eaf0f7;border-top:1px solid var(--line-soft);color:var(--ink-3);font-size:13.5px}
   .foot-inner{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;align-items:center}
   footer a{color:var(--ink-2)}
   footer a:hover{color:var(--cyan)}
-  footer .mono{font-size:11.5px}
+  footer .mono{font-size:13px}
 </style>
 </head>
 <body>
@@ -484,9 +484,9 @@
 
         <article class="task">
           <div class="media">
-            <button class="poster" type="button" data-video="showcase/assets/videos/quadx.mp4" data-task="QuadX-Waypoints" aria-label="Play QuadX-Waypoints replay">
+            <button class="poster" type="button" data-video="showcase/assets/videos/quadx.mp4?v=hud3" data-task="QuadX-Waypoints" aria-label="Play QuadX-Waypoints replay">
               <span class="task-badge">QX-01 · HD PBR</span>
-              <img src="showcase/assets/posters/quadx.jpg" alt="QuadX-Waypoints replay frame" data-i18n-alt="alt.quadx" width="1440" height="810" loading="lazy" decoding="async">
+              <img src="showcase/assets/posters/quadx.jpg?v=hud3" alt="QuadX-Waypoints replay frame" data-i18n-alt="alt.quadx" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -503,9 +503,9 @@
 
         <article class="task">
           <div class="media">
-            <button class="poster" type="button" data-video="showcase/assets/videos/quadx_track.mp4" data-task="QuadX-Track" aria-label="Play QuadX-Track replay">
+            <button class="poster" type="button" data-video="showcase/assets/videos/quadx_track.mp4?v=hud3" data-task="QuadX-Track" aria-label="Play QuadX-Track replay">
               <span class="task-badge">QX-02 · HD PBR</span>
-              <img src="showcase/assets/posters/quadx_track.jpg" alt="QuadX-Track replay frame" data-i18n-alt="alt.quadx_track" width="1440" height="810" loading="lazy" decoding="async">
+              <img src="showcase/assets/posters/quadx_track.jpg?v=hud3" alt="QuadX-Track replay frame" data-i18n-alt="alt.quadx_track" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -522,9 +522,9 @@
 
         <article class="task">
           <div class="media">
-            <button class="poster" type="button" data-video="showcase/assets/videos/fixedwing.mp4" data-task="Fixedwing-Waypoints" aria-label="Play Fixedwing-Waypoints replay">
+            <button class="poster" type="button" data-video="showcase/assets/videos/fixedwing.mp4?v=hud3" data-task="Fixedwing-Waypoints" aria-label="Play Fixedwing-Waypoints replay">
               <span class="task-badge">FW-03 · HD PBR</span>
-              <img src="showcase/assets/posters/fixedwing.jpg" alt="Fixedwing-Waypoints replay frame" data-i18n-alt="alt.fixedwing" width="1440" height="810" loading="lazy" decoding="async">
+              <img src="showcase/assets/posters/fixedwing.jpg?v=hud3" alt="Fixedwing-Waypoints replay frame" data-i18n-alt="alt.fixedwing" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -541,9 +541,9 @@
 
         <article class="task">
           <div class="media">
-            <button class="poster" type="button" data-video="showcase/assets/videos/quadplane.mp4" data-task="Quadplane-VTOL" aria-label="Play Quadplane-VTOL replay">
+            <button class="poster" type="button" data-video="showcase/assets/videos/quadplane.mp4?v=hud3" data-task="Quadplane-VTOL" aria-label="Play Quadplane-VTOL replay">
               <span class="task-badge">QP-04 · HD PBR</span>
-              <img src="showcase/assets/posters/quadplane.jpg" alt="Quadplane-VTOL replay frame" data-i18n-alt="alt.quadplane" width="1440" height="810" loading="lazy" decoding="async">
+              <img src="showcase/assets/posters/quadplane.jpg?v=hud3" alt="Quadplane-VTOL replay frame" data-i18n-alt="alt.quadplane" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -560,9 +560,9 @@
 
         <article class="task">
           <div class="media">
-            <button class="poster" type="button" data-video="showcase/assets/videos/rocket.mp4" data-task="Rocket-Landing" aria-label="Play Rocket-Landing replay">
+            <button class="poster" type="button" data-video="showcase/assets/videos/rocket.mp4?v=hud3" data-task="Rocket-Landing" aria-label="Play Rocket-Landing replay">
               <span class="task-badge">RK-05 · HD PBR</span>
-              <img src="showcase/assets/posters/rocket.jpg" alt="Rocket-Landing replay frame" data-i18n-alt="alt.rocket" width="1440" height="810" loading="lazy" decoding="async">
+              <img src="showcase/assets/posters/rocket.jpg?v=hud3" alt="Rocket-Landing replay frame" data-i18n-alt="alt.rocket" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -579,9 +579,9 @@
 
         <article class="task">
           <div class="media">
-            <button class="poster" type="button" data-video="showcase/assets/videos/missile.mp4" data-task="Missile-Intercept" aria-label="Play Missile-Intercept replay">
+            <button class="poster" type="button" data-video="showcase/assets/videos/missile.mp4?v=hud3" data-task="Missile-Intercept" aria-label="Play Missile-Intercept replay">
               <span class="task-badge">MI-06 · HD PBR</span>
-              <img src="showcase/assets/posters/missile.jpg" alt="Missile-Intercept replay frame" data-i18n-alt="alt.missile" width="1440" height="810" loading="lazy" decoding="async">
+              <img src="showcase/assets/posters/missile.jpg?v=hud3" alt="Missile-Intercept replay frame" data-i18n-alt="alt.missile" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -602,9 +602,9 @@
 
         <article class="task">
           <div class="media">
-            <button class="poster" type="button" data-video="showcase/assets/videos/satellite.mp4" data-task="Satellite Attitude" aria-label="Play Satellite Attitude replay">
+            <button class="poster" type="button" data-video="showcase/assets/videos/satellite.mp4?v=hud3" data-task="Satellite Attitude" aria-label="Play Satellite Attitude replay">
               <span class="task-badge">SAT-07 · HD PBR</span>
-              <img src="showcase/assets/posters/satellite.jpg" alt="Satellite attitude replay frame" data-i18n-alt="alt.satellite" width="1440" height="810" loading="lazy" decoding="async">
+              <img src="showcase/assets/posters/satellite.jpg?v=hud3" alt="Satellite attitude replay frame" data-i18n-alt="alt.satellite" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -621,9 +621,9 @@
 
         <article class="task">
           <div class="media">
-            <button class="poster" type="button" data-video="showcase/assets/videos/transfer.mp4" data-task="Low-Thrust Transfer" aria-label="Play Low-Thrust Transfer replay">
+            <button class="poster" type="button" data-video="showcase/assets/videos/transfer.mp4?v=hud3" data-task="Low-Thrust Transfer" aria-label="Play Low-Thrust Transfer replay">
               <span class="task-badge">LTT-08 · HD PBR</span>
-              <img src="showcase/assets/posters/transfer.jpg" alt="Low-thrust transfer replay frame" data-i18n-alt="alt.transfer" width="1440" height="810" loading="lazy" decoding="async">
+              <img src="showcase/assets/posters/transfer.jpg?v=hud3" alt="Low-thrust transfer replay frame" data-i18n-alt="alt.transfer" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -640,9 +640,9 @@
 
         <article class="task">
           <div class="media">
-            <button class="poster" type="button" data-video="showcase/assets/videos/docking.mp4" data-task="Space Docking" aria-label="Play Space Docking replay">
+            <button class="poster" type="button" data-video="showcase/assets/videos/docking.mp4?v=hud3" data-task="Space Docking" aria-label="Play Space Docking replay">
               <span class="task-badge">DCK-09 · HD PBR</span>
-              <img src="showcase/assets/posters/docking.jpg" alt="Space docking replay frame" data-i18n-alt="alt.docking" width="1440" height="810" loading="lazy" decoding="async">
+              <img src="showcase/assets/posters/docking.jpg?v=hud3" alt="Space docking replay frame" data-i18n-alt="alt.docking" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>
@@ -659,9 +659,9 @@
 
         <article class="task">
           <div class="media">
-            <button class="poster" type="button" data-video="showcase/assets/videos/rendezvous.mp4" data-task="Space Rendezvous" aria-label="Play Space Rendezvous replay">
+            <button class="poster" type="button" data-video="showcase/assets/videos/rendezvous.mp4?v=hud3" data-task="Space Rendezvous" aria-label="Play Space Rendezvous replay">
               <span class="task-badge">RDV-10 · HD PBR</span>
-              <img src="showcase/assets/posters/rendezvous.jpg" alt="Space rendezvous replay frame" data-i18n-alt="alt.rendezvous" width="1440" height="810" loading="lazy" decoding="async">
+              <img src="showcase/assets/posters/rendezvous.jpg?v=hud3" alt="Space rendezvous replay frame" data-i18n-alt="alt.rendezvous" width="1440" height="810" loading="lazy" decoding="async">
               <span class="play" aria-hidden="true"></span>
             </button>
           </div>

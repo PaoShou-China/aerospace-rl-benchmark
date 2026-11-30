@@ -95,10 +95,9 @@ Per-task scene contents:
               moves independently and widens to the chaser+station pair frame
               as the range closes.
   missile     AIM-120-class missile (ogive nose, strakes, X tail fins)
-              enlarged 200x + a yellow locator dot riding on it on the km-scale
-              4 km-altitude engagement, a red aircraft silhouette (10x
-              display-only) for the kinematic target (posed per frame from the
-              recorded target state), a light smoke trail, a fixed global
+              enlarged 35x on the km-scale 4 km-altitude engagement, a red
+              stealth fighter silhouette (25x display-only) for the kinematic
+              target (posed per frame from the recorded target state), a light smoke trail, a fixed global
               engagement camera panned along the engagement line so the
               missile/target pair never hides behind the inset, and a missile
               close-up inset
@@ -204,7 +203,7 @@ HIDDEN = np.array((0.0, 0.0, -1e5))  # park spot for unused trail markers
 # dashboard screenshot; a full-frame replay with floating glass reads as a
 # mission film while keeping every number legible.
 MAIN_RES = (1440, 810)
-CLOSE_RES = (368, 207)  # sleek 16:9 frosted PiP frame aligned to 28 px margin grid
+CLOSE_RES = (412, 232)  # exact 16:9 frosted PiP matching bottom-left card height (232 px)
 CLOSE_HERO_RES = (960, 540)  # standalone close-up replay resolution
 FRAME_RES = MAIN_RES
 CARD_BG = (7, 12, 19)
@@ -2247,9 +2246,10 @@ def _split_unit(value):
     return value, ""
 
 
-def _sparkline(draw, box, values, color, label, idx=None):
-    """Telemetry trace with a playhead: faint future, bright elapsed part and
-    a live value readout at the cursor (Open MCT-style strip chart)."""
+def _sparkline(draw, box, values, color, label=None, idx=None):
+    """Telemetry strip chart with playhead: faint future, glowing elapsed curve.
+    Draws a crisp >=14 px caption only when `label` is passed (omitted when the
+    hero metric beside it already labels and displays the exact same value)."""
     if not values or len(values) < 2:
         return
     x0, y0, x1, y1 = box
@@ -2266,26 +2266,24 @@ def _sparkline(draw, box, values, color, label, idx=None):
                 y1 - (y1 - y0) * (values[i] - lo) / (hi - lo))
 
     pts = [pt(i) for i in range(n)]
-    draw.text((x0, y0 - 13), label, font=_mono(8, bold=False), fill=FAINT_COLOR)
-    cur = values[idx]
-    fmt = f"{cur:,.1f}" if abs(cur) >= 10 else f"{cur:,.2f}"
-    draw.text((x1, y0 - 13), fmt, font=_mono(9), fill=_rgba(color, 235), anchor="ra")
+    if label:
+        draw.text((x0, y0 - 18), label, font=_font(13, bold=True), fill=(182, 200, 220))
     # baseline grid
     for k in (0.0, 0.5, 1.0):
         yy = y1 - (y1 - y0) * k
-        draw.line((x0, yy, x1, yy), fill=(255, 255, 255, 12), width=1)
-    # whole trace (future included) very faint, elapsed part bright
-    draw.polygon(pts + [(x1, y1), (x0, y1)], fill=_rgba(color, 12))
-    draw.line(pts, fill=_rgba(color, 70), width=1, joint="curve")
+        draw.line((x0, yy, x1, yy), fill=(255, 255, 255, 16), width=1)
+    # whole trace (future included) faint, elapsed part bright
+    draw.polygon(pts + [(x1, y1), (x0, y1)], fill=_rgba(color, 14))
+    draw.line(pts, fill=_rgba(color, 80), width=1, joint="curve")
     past = pts[: idx + 1]
     if len(past) > 1:
-        draw.polygon(past + [(past[-1][0], y1), (x0, y1)], fill=_rgba(color, 30))
-        draw.line(past, fill=_rgba(color, 70), width=5, joint="curve")
-        draw.line(past, fill=_rgba(color, 240), width=1, joint="curve")
+        draw.polygon(past + [(past[-1][0], y1), (x0, y1)], fill=_rgba(color, 34))
+        draw.line(past, fill=_rgba(color, 76), width=5, joint="curve")
+        draw.line(past, fill=_rgba(color, 245), width=2, joint="curve")
     cx, cy = pts[idx]
-    draw.line((cx, y0 - 2, cx, y1), fill=(238, 244, 250, 80), width=1)
-    draw.ellipse((cx - 4.0, cy - 4.0, cx + 4.0, cy + 4.0), outline=_rgba(color, 220))
-    draw.ellipse((cx - 2.2, cy - 2.2, cx + 2.2, cy + 2.2), fill=_rgba(color, 255))
+    draw.line((cx, y0 - 2, cx, y1), fill=(238, 244, 250, 95), width=1)
+    draw.ellipse((cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5), outline=_rgba(color, 230), width=2)
+    draw.ellipse((cx - 2.5, cy - 2.5, cx + 2.5, cy + 2.5), fill=_rgba(color, 255))
 
 
 def _timeline(draw, box, frac, marks, color):
@@ -2598,7 +2596,7 @@ _CLOSE_SCALE = {
     "fixedwing": "10x",
     "quadplane": "10x",
     "rocket": "16x",
-    "missile": "200x",
+    "missile": "35x",
     "satellite": "1x",
     "transfer": "1x",
     "docking": "5x",
@@ -3464,7 +3462,7 @@ def _stroke_glass(d, rect, radius=12, accent=None, left_bar=False):
 
 
 def _frame(main_rgb, close_rgb, state, label=None, depth=None):
-    """Cinematic full-bleed frame with unified frosted-glass 4-corner aerospace HUD."""
+    """Cinematic full-bleed frame with high-legibility broadcast frosted-glass 4-corner HUD."""
     if _CLOSEUP_ONLY and close_rgb is not None:
         from PIL import Image, ImageDraw  # noqa: E402
 
@@ -3473,15 +3471,15 @@ def _frame(main_rgb, close_rgb, state, label=None, depth=None):
         canvas = Image.fromarray(rgb).convert("RGB")
         title = state.get("task") or key or "task"
         scale = _CLOSE_SCALE.get(key, "1x")
-        text = f"CLOSE-UP · {title} · body {scale} (display scale)"
+        text = f"CLOSE-UP · {title} · {scale}"
         d = ImageDraw.Draw(canvas, "RGBA")
-        f = _mono(13)
+        f = _font(15, bold=True)
         tw = d.textlength(text, font=f)
-        x, y = 24, canvas.height - 36
-        _paste_glass(canvas, (x - 10, y - 6, x + tw + 10, y + 20), radius=8, blur=12, tint_alpha=0.74, shadow=True)
+        x, y = 26, canvas.height - 42
+        _paste_glass(canvas, (x - 12, y - 7, x + tw + 12, y + 25), radius=9, blur=12, tint_alpha=0.76, shadow=True)
         d = ImageDraw.Draw(canvas, "RGBA")
-        _stroke_glass(d, (x - 10, y - 6, x + tw + 10, y + 20), radius=8)
-        d.text((x, y), text, font=f, fill=(236, 244, 252, 250))
+        _stroke_glass(d, (x - 12, y - 7, x + tw + 12, y + 25), radius=9)
+        d.text((x, y), text, font=f, fill=(240, 246, 252, 252))
         return np.asarray(canvas)
     if close_rgb is not None:
         close_rgb = _post_close(close_rgb, state.get("task_key", ""))
@@ -3499,8 +3497,8 @@ def _frame(main_rgb, close_rgb, state, label=None, depth=None):
     shade = Image.new("L", (1, H))
     sd = ImageDraw.Draw(shade)
     for y in range(H):
-        top = max(0.0, 1.0 - y / 110.0) ** 2 * 0.24
-        bot = max(0.0, (y - (H - 150)) / 150.0) ** 2 * 0.28
+        top = max(0.0, 1.0 - y / 115.0) ** 2 * 0.28
+        bot = max(0.0, (y - (H - 160)) / 160.0) ** 2 * 0.30
         sd.point((0, y), fill=int(min(1.0, top + bot) * 255))
     shade = shade.resize((W, H))
     canvas = Image.composite(Image.new("RGB", (W, H), (2, 5, 9)), canvas, shade)
@@ -3510,11 +3508,10 @@ def _frame(main_rgb, close_rgb, state, label=None, depth=None):
     if close_rgb is not None:
         iw, ih = CLOSE_RES
         ix, iy = W - mg - iw, H - mg - ih
-        # Floating soft shadow under PiP frame
         pad = 22
         sh = Image.new("RGBA", (iw + pad * 2, ih + pad * 2), (0, 0, 0, 0))
         ImageDraw.Draw(sh).rounded_rectangle(
-            (pad, pad + 5, pad + iw, pad + ih + 5), radius=14, fill=(0, 0, 0, 128)
+            (pad, pad + 5, pad + iw, pad + ih + 5), radius=14, fill=(0, 0, 0, 130)
         )
         sh = sh.filter(ImageFilter.GaussianBlur(14))
         canvas.paste(Image.new("RGB", sh.size, (0, 0, 0)), (ix - pad, iy - pad), sh.split()[3])
@@ -3524,101 +3521,102 @@ def _frame(main_rgb, close_rgb, state, label=None, depth=None):
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         od = ImageDraw.Draw(ov)
         _stroke_glass(od, (ix, iy, ix + iw, iy + ih), radius=12)
-        # Sleek human-readable frosted camera pill (top-left inside PiP, no code names!)
         tag = _CLOSE_LABELS.get(task) or (label or "CLOSE-UP").upper()
-        tf = _mono(9)
+        tf = _font(14, bold=True)
         tw = od.textlength(tag, font=tf)
-        bx0, by0, bx1, by1 = ix + 10, iy + 10, ix + 30 + tw, iy + 30
+        bx0, by0, bx1, by1 = ix + 12, iy + 12, ix + 38 + tw, iy + 40
         od.rounded_rectangle(
-            (bx0, by0, bx1, by1), radius=6,
-            fill=(7, 12, 19, 188), outline=(255, 255, 255, 38), width=1,
+            (bx0, by0, bx1, by1), radius=8,
+            fill=(7, 12, 19, 200), outline=(255, 255, 255, 44), width=1,
         )
-        od.ellipse((bx0 + 7, by0 + 7, bx0 + 13, by0 + 13), fill=_rgba(accent, 240))
-        od.text((bx0 + 18, by0 + 5), tag, font=tf, fill=(236, 244, 252, 242))
+        od.ellipse((bx0 + 9, by0 + 10, bx0 + 17, by0 + 18), fill=_rgba(accent, 245))
+        od.text((bx0 + 24, (by0 + by1) / 2.0), tag, font=tf, fill=(242, 247, 252, 250), anchor="lm")
         canvas = Image.alpha_composite(canvas.convert("RGBA"), ov).convert("RGB")
 
-    # ---------------- Corner 3: Bottom-Left Sleek Frosted Telemetry Card ----------------
-    pw, ph = 420, 188
+    # ---------------- Corner 3: Bottom-Left Broadcast Frosted Telemetry Card ----------------
+    pw, ph = 480, 232
     px, py = mg, H - mg - ph
-    _paste_glass(canvas, (px, py, px + pw, py + ph), radius=12, blur=18, tint_alpha=0.76, shadow=True)
+    _paste_glass(canvas, (px, py, px + pw, py + ph), radius=12, blur=18, tint_alpha=0.78, shadow=True)
 
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
     _stroke_glass(d, (px, py, px + pw, py + ph), radius=12, accent=accent, left_bar=True)
 
-    x0, x1 = px + 18, px + pw - 18
+    x0, x1 = px + 20, px + pw - 20
     code, cat = TASK_META.get(task, ("--", "", accent, True))[:2]
     short_cat = cat.split("/")[-1].strip() if "/" in cat else cat
-    d.text((x0, py + 12), code, font=_mono(10), fill=_rgba(accent, 245))
-    cw = d.textlength(code, font=_mono(10))
-    d.text((x0 + cw + 9, py + 13), f"·  {short_cat}", font=_mono(8, bold=False), fill=DIM_COLOR)
 
-    # Compact status pill (right-aligned top row)
+    # Compact crisp status pill (right-aligned top row, >=14 px bold)
     result = state.get("result")
     pill = result or "REPLAY"
-    pcol = {"SUCCESS": (38, 158, 96), "FAILURE": (186, 58, 66)}.get(pill, (28, 86, 118))
-    pfont = _mono(8)
+    pcol = {"SUCCESS": (38, 158, 96), "FAILURE": (186, 58, 66)}.get(pill, (28, 92, 126))
+    pfont = _font(14, bold=True)
     ptw = d.textlength(pill, font=pfont)
-    px_pill = x1 - ptw - 24
+    px_pill = x1 - ptw - 30
     d.rounded_rectangle(
-        (px_pill, py + 10, x1, py + 26), radius=8,
-        fill=_rgba(pcol, 215), outline=(255, 255, 255, 36), width=1,
+        (px_pill, py + 11, x1, py + 37), radius=10,
+        fill=_rgba(pcol, 224), outline=(255, 255, 255, 44), width=1,
     )
-    d.ellipse((px_pill + 7, py + 15, px_pill + 12, py + 20), fill=(242, 255, 250, 240))
-    d.text((px_pill + 16, py + 13), pill, font=pfont, fill=(246, 251, 255, 250))
+    d.ellipse((px_pill + 9, py + 20, px_pill + 16, py + 27), fill=(244, 255, 250, 248))
+    d.text((px_pill + 21, py + 24), pill, font=pfont, fill=(248, 252, 255, 255), anchor="lm")
 
-    d.text((x0, py + 29), _fit(d, state["task"], _font(20), x1 - x0 - 6),
-           font=_font(20), fill=TEXT_COLOR)
+    f_code = _mono(14, bold=True)
+    d.text((x0, py + 24), code, font=f_code, fill=_rgba(accent, 250), anchor="lm")
+    cw = d.textlength(code, font=f_code)
+    f_cat = _font(14, bold=False)
+    cat_max = max(0.0, px_pill - (x0 + cw + 14) - 10)
+    if cat_max > 40:
+        d.text((x0 + cw + 10, py + 24), _fit(d, f"·  {short_cat}", f_cat, cat_max),
+               font=f_cat, fill=(192, 208, 224), anchor="lm")
 
-    # Hero metric (left) + live sparkline (right)
-    d.text((x0, py + 58), state["hero"][0].upper(), font=_mono(8, bold=False), fill=FAINT_COLOR)
+    d.text((x0, py + 41), _fit(d, state["task"], _font(24), x1 - x0 - 4),
+           font=_font(24), fill=TEXT_COLOR)
+
+    # Hero metric (left) + clean uncluttered sparkline (right)
+    d.text((x0, py + 74), state["hero"][0].upper(), font=_font(13, bold=True), fill=(182, 200, 220))
     value, unit = _split_unit(state["hero"][1])
-    vf = _font(32)
-    vtxt = _fit(d, value, vf, 185)
-    d.text((x0, py + 69), vtxt, font=vf, fill=TEXT_COLOR)
+    vf = _font(36)
+    vtxt = _fit(d, value, vf, 190)
+    d.text((x0, py + 89), vtxt, font=vf, fill=TEXT_COLOR)
     if unit:
         vw = d.textlength(vtxt, font=vf)
-        d.text((x0 + vw + 5, py + 84), unit, font=_mono(12), fill=_rgba(accent, 240))
+        d.text((x0 + vw + 6, py + 106), unit, font=_font(16, bold=True), fill=_rgba(accent, 245))
 
     spark = state.get("spark")
     if spark:
-        _sparkline(d, (x0 + 208, py + 72, x1, py + 110), spark[0], accent, spark[1],
+        # Only label the sparkline when it tracks a different channel than the hero
+        spark_cap = "ORBIT RADIUS" if task == "transfer" else None
+        sy0 = py + 90 if spark_cap else py + 78
+        _sparkline(d, (x0 + 232, sy0, x1, py + 129), spark[0], accent, spark_cap,
                    idx=state.get("spark_idx"))
 
-    # Hairline divider + up to 3 crisp compact telemetry rows
-    d.line((x0, py + 118, x1, py + 118), fill=(255, 255, 255, 22), width=1)
-    row_lab, row_val = _font(10, bold=False), _mono(10)
-    yy = py + 124
+    # Hairline divider + up to 3 high-legibility telemetry rows (15 px!)
+    d.line((x0, py + 137, x1, py + 137), fill=(255, 255, 255, 28), width=1)
+    row_lab, row_val = _font(15, bold=False), _mono(15, bold=True)
+    yy = py + 143
     for row in list(state.get("rows", ()))[:3]:
         lab, val = row[0], row[1]
         vcol = row[2] if len(row) > 2 else TEXT_COLOR
-        d.text((x0, yy), lab, font=row_lab, fill=DIM_COLOR)
-        val = _fit(d, val, row_val, (x1 - x0) * 0.58)
+        d.text((x0, yy), lab, font=row_lab, fill=(196, 212, 228))
+        val = _fit(d, val, row_val, (x1 - x0) * 0.64)
         d.text((x1 - d.textlength(val, font=row_val), yy), val, font=row_val, fill=vcol)
-        yy += 16
+        yy += 23
 
-    # Sleek integrated bottom timeline (no duplicate clock text!)
+    # Integrated bottom timeline
     frac = float(state.get("progress") or 0.0)
-    _timeline(d, (x0, py + ph - 14, x1, py + ph - 5), frac, state.get("marks"), accent)
+    _timeline(d, (x0, py + ph - 16, x1, py + ph - 6), frac, state.get("marks"), accent)
 
-    # ---------------- Ultra-clean single-row top header ----------------
-    d.text((mg, 24), "AEROSPACERL", font=_mono(10), fill=(240, 246, 252, 238), anchor="lm")
-    bw = d.textlength("AEROSPACERL", font=_mono(10))
-    d.line((mg + bw + 10, 18, mg + bw + 10, 30), fill=(255, 255, 255, 55), width=1)
-    d.text((mg + bw + 20, 24), "MISSION REPLAY", font=_mono(9, bold=False),
-           fill=(210, 224, 238, 190), anchor="lm")
+    # ---------------- Broadcast-grade single-row top header (>=15 px bold) ----------------
+    d.text((mg, 25), "AEROSPACERL", font=_font(15, bold=True),
+           fill=(242, 247, 252, 245), anchor="lm")
 
     clock = state.get("clock", "")
-    phase = state.get("phase", "")
-    d.text((W - mg, 24), clock, font=_mono(10), fill=(240, 246, 252, 238), anchor="rm")
-    if phase:
-        cw_t = d.textlength(clock, font=_mono(10))
-        d.text((W - mg - cw_t - 10, 24), f"{phase}  ·", font=_mono(9, bold=False),
-               fill=_rgba(accent, 228), anchor="rm")
+    d.text((W - mg, 25), clock, font=_mono(15, bold=True),
+           fill=(242, 247, 252, 245), anchor="rm")
 
     canvas_rgba = Image.alpha_composite(canvas.convert("RGBA"), ov)
     gcs = state.get("gcs")
-    if gcs is not None:  # mission-planner frosted cards ride on the composed frame
+    if gcs is not None:
         canvas_rgba = _gcs_overlay(canvas_rgba, task, gcs)
     return np.asarray(canvas_rgba.convert("RGB"))
 
@@ -3680,7 +3678,7 @@ def _chip(d, rect, accent, label=None):
         d.line((cx, cy, cx + dx * L, cy), fill=_rgba(accent, 140), width=1)
         d.line((cx, cy, cx, cy + dy * L), fill=_rgba(accent, 140), width=1)
     if label:
-        d.text((x0 + 13, y0 + 7), label, font=_mono(8, bold=False), fill=FAINT_COLOR)
+        d.text((x0 + 13, y0 + 7), label, font=_mono(13, bold=True), fill=DIM_COLOR)
 
 
 def _dash_line(d, p0, p1, fill, width=1, dash=5, gap=4):
@@ -3714,54 +3712,51 @@ def _dash_circle(d, center, r, fill, width=1, n=60, duty=0.55):
 
 
 def _adi_card_rect(hero):
-    """Unified Top-Left ADI + Heading frosted card geometry aligned to mg=28."""
+    """Unified Top-Left ADI + Heading frosted card aligned to mg=28."""
     sx, sy = MAIN_RES[0] / 1440.0, MAIN_RES[1] / 810.0
-    x0, y0 = int(28 * sx), int(58 * sy)
-    w = int((196 if hero else 168) * sx)
-    h = int((230 if hero else 204) * sy)
+    x0, y0 = int(28 * sx), int(60 * sy)
+    w = int((216 if hero else 204) * sx)
+    h = int((252 if hero else 240) * sy)
     return (x0, y0, x0 + w, y0 + h)
 
 
 def _draw_adi_heading_card(canvas_rgb, d, ov, accent, roll, pitch, yaw, hero):
-    """Unified frosted-glass Top-Left card: circular ADI + integrated bottom compass strip."""
+    """Unified frosted-glass Top-Left card: clean circular ADI + bold heading strip."""
     from PIL import Image, ImageDraw
 
     rect = _adi_card_rect(hero)
     x0, y0, x1, y1 = rect
     s = MAIN_RES[1] / 810.0
-    _paste_glass(canvas_rgb, rect, radius=12, blur=16, tint_alpha=0.72, shadow=True)
+    _paste_glass(canvas_rgb, rect, radius=12, blur=16, tint_alpha=0.76, shadow=True)
     _stroke_glass(d, rect, radius=12)
 
-    # Crisp card header: ATTITUDE (left) + live pitch angle (right)
-    f8 = _mono(max(8, int(8.5 * s)), bold=False)
-    d.text((x0 + 12, y0 + 9), "ADI", font=f8, fill=DIM_COLOR)
+    # High-legibility card header (>=14 px bold)
+    fh = _font(max(14, int(14 * s)), bold=True)
+    fm = _mono(max(14, int(14 * s)), bold=True)
+    d.text((x0 + 14, y0 + 18), "ADI", font=fh, fill=(214, 228, 242), anchor="lm")
     pdeg = math.degrees(pitch)
-    d.text((x1 - 12, y0 + 9), f"P {pdeg:+.0f}°", font=f8, fill=_rgba(accent, 230), anchor="ra")
+    d.text((x1 - 14, y0 + 18), f"P {pdeg:+.0f}°", font=fm, fill=_rgba(accent, 245), anchor="rm")
 
-    # Centered circular artificial horizon (2x supersampled mask for silky smooth rim)
-    r = int((64 if hero else 54) * s)
+    # Centered circular artificial horizon (clean bars, zero microscopic digits)
+    r = int((66 if hero else 60) * s)
     cx = (x0 + x1) // 2
-    cy = y0 + int(27 * s) + r
+    cy = y0 + int(38 * s) + r
     dia = 2 * r
     k = r / 45.0
     pitch_px = float(np.clip(pdeg * k, -r, r))
     ball = Image.new("RGBA", (dia, dia), (0, 0, 0, 0))
     bd = ImageDraw.Draw(ball)
-    bd.rectangle((-dia, -dia, 2 * dia, r + pitch_px), fill=(46, 98, 128, 165))
-    bd.line((-dia, r + pitch_px, 2 * dia, r + pitch_px), fill=(238, 246, 255, 195), width=1)
-    f7 = _mono(max(7, int(7.5 * s)), bold=False)
+    bd.rectangle((-dia, -dia, 2 * dia, r + pitch_px), fill=(46, 100, 132, 175))
+    bd.line((-dia, r + pitch_px, 2 * dia, r + pitch_px), fill=(242, 248, 255, 220), width=2)
     for deg in (-30, -20, -10, 10, 20, 30):
         v = r - deg * k
-        half = 18 if deg % 20 == 0 else 11
-        bd.line((r - half, v, r - 4, v), fill=(238, 244, 250, 175), width=1)
-        bd.line((r + 4, v, r + half, v), fill=(238, 244, 250, 175), width=1)
-        if deg in (-20, 20):
-            t = str(abs(deg))
-            bd.text((r - half - 3, v), t, font=f7, fill=(238, 244, 250, 160), anchor="rm")
-            bd.text((r + half + 3, v), t, font=f7, fill=(238, 244, 250, 160), anchor="lm")
+        half = 22 if deg % 20 == 0 else 12
+        w_bar = 2 if deg % 20 == 0 else 1
+        bd.line((r - half, v, r - 5, v), fill=(240, 246, 252, 190), width=w_bar)
+        bd.line((r + 5, v, r + half, v), fill=(240, 246, 252, 190), width=w_bar)
     ball = ball.rotate(math.degrees(roll), resample=Image.BILINEAR, center=(r, r))
     dial = Image.new("RGBA", (dia, dia), (0, 0, 0, 0))
-    ImageDraw.Draw(dial).ellipse((0, 0, dia - 1, dia - 1), fill=(44, 30, 19, 220))
+    ImageDraw.Draw(dial).ellipse((0, 0, dia - 1, dia - 1), fill=(48, 32, 20, 225))
     dial = Image.alpha_composite(dial, ball)
     circ2 = Image.new("L", (dia * 2, dia * 2), 0)
     ImageDraw.Draw(circ2).ellipse((0, 0, dia * 2 - 1, dia * 2 - 1), fill=255)
@@ -3771,73 +3766,75 @@ def _draw_adi_heading_card(canvas_rgb, d, ov, accent, roll, pitch, yaw, hero):
     # Top roll arc & amber bank pointer
     for adeg in (-60, -45, -30, -15, 0, 15, 30, 45, 60):
         a = math.radians(adeg)
-        r0 = r - (9 if adeg % 30 == 0 else 5)
+        r0 = r - (10 if adeg % 30 == 0 else 6)
         d.line((cx + r0 * math.sin(a), cy - r0 * math.cos(a),
                 cx + (r - 2) * math.sin(a), cy - (r - 2) * math.cos(a)),
-               fill=(238, 244, 250, 155), width=1)
+               fill=(240, 246, 252, 175), width=2 if adeg % 30 == 0 else 1)
     a = float(roll)
     d.polygon(
         [(cx + (r - 1) * math.sin(a), cy - (r - 1) * math.cos(a)),
-         (cx + (r - 10) * math.sin(a - 0.065), cy - (r - 10) * math.cos(a - 0.065)),
-         (cx + (r - 10) * math.sin(a + 0.065), cy - (r - 10) * math.cos(a + 0.065))],
-        fill=_rgba(AMBER_COLOR, 240),
+         (cx + (r - 11) * math.sin(a - 0.075), cy - (r - 11) * math.cos(a - 0.075)),
+         (cx + (r - 11) * math.sin(a + 0.075), cy - (r - 11) * math.cos(a + 0.075))],
+        fill=_rgba(AMBER_COLOR, 250),
     )
     # Fixed amber aircraft reference bars
-    wspan = int(r * 0.42)
-    d.line((cx - wspan, cy, cx - 7, cy), fill=_rgba(AMBER_COLOR, 250), width=2)
-    d.line((cx + 7, cy, cx + wspan, cy), fill=_rgba(AMBER_COLOR, 250), width=2)
-    d.line((cx - wspan, cy, cx - wspan, cy + 4), fill=_rgba(AMBER_COLOR, 250), width=2)
-    d.line((cx + wspan, cy, cx + wspan, cy + 4), fill=_rgba(AMBER_COLOR, 250), width=2)
-    d.ellipse((cx - 2.5, cy - 2.5, cx + 2.5, cy + 2.5), outline=_rgba(AMBER_COLOR, 250), width=2)
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 255, 255, 58), width=1)
+    wspan = int(r * 0.44)
+    d.line((cx - wspan, cy, cx - 8, cy), fill=_rgba(AMBER_COLOR, 252), width=3)
+    d.line((cx + 8, cy, cx + wspan, cy), fill=_rgba(AMBER_COLOR, 252), width=3)
+    d.line((cx - wspan, cy, cx - wspan, cy + 5), fill=_rgba(AMBER_COLOR, 252), width=3)
+    d.line((cx + wspan, cy, cx + wspan, cy + 5), fill=_rgba(AMBER_COLOR, 252), width=3)
+    d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), outline=_rgba(AMBER_COLOR, 252), width=2)
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 255, 255, 70), width=1)
 
-    # Integrated seamless bottom compass strip inside the same card
-    hy0 = y1 - int(40 * s)
-    d.line((x0 + 12, hy0, x1 - 12, hy0), fill=(255, 255, 255, 24), width=1)
+    # Integrated bottom heading readout + crisp compass strip (zero micro-text)
+    hy0 = y1 - int(66 * s)
+    d.line((x0 + 14, hy0, x1 - 14, hy0), fill=(255, 255, 255, 28), width=1)
     hdg = (90.0 - math.degrees(yaw)) % 360.0
     cxx = (x0 + x1) / 2.0
-    px_deg = (x1 - x0 - 28) / 110.0
+    px_deg = (x1 - x0 - 32) / 110.0
+    fcard = _font(max(13, int(13 * s)), bold=True)
     for h in range(0, 360, 15):
         off = ((h - hdg + 540.0) % 360.0) - 180.0
-        if abs(off) > 52.0:
+        if abs(off) > 50.0:
             continue
         x = cxx + off * px_deg
         if h % 90 == 0:
-            d.text((x, y1 - int(17 * s)), "NESW"[h // 90], font=f7,
-                   fill=_rgba(accent, 235), anchor="mm")
-            d.line((x, y1 - int(9 * s), x, y1 - int(5 * s)), fill=(238, 244, 250, 180), width=1)
+            if x0 + 16 < x < x1 - 16:
+                d.text((x, y1 - int(18 * s)), "NESW"[h // 90], font=fcard,
+                       fill=_rgba(accent, 245), anchor="mm")
+            d.line((x, y1 - int(9 * s), x, y1 - int(4 * s)), fill=(238, 244, 250, 195), width=2)
         elif h % 45 == 0:
-            d.line((x, y1 - int(9 * s), x, y1 - int(5 * s)), fill=(238, 244, 250, 130), width=1)
+            d.line((x, y1 - int(9 * s), x, y1 - int(4 * s)), fill=(238, 244, 250, 145), width=1)
         else:
-            d.line((x, y1 - int(7 * s), x, y1 - int(5 * s)), fill=(238, 244, 250, 85), width=1)
-    # Centered crisp digital heading readout pill + caret
+            d.line((x, y1 - int(7 * s), x, y1 - int(4 * s)), fill=(238, 244, 250, 95), width=1)
+    # Centered bold digital heading pill (16 px bold!) + amber caret
     txt = f"{hdg:03.0f}°"
-    f9 = _mono(max(8, int(9 * s)))
-    tw = d.textlength(txt, font=f9)
+    fhdg = _mono(max(16, int(16 * s)), bold=True)
+    tw = d.textlength(txt, font=fhdg)
     d.rounded_rectangle(
-        (cxx - tw / 2 - 6, hy0 + 4, cxx + tw / 2 + 6, hy0 + 18),
-        radius=4, fill=(7, 12, 19, 230), outline=(255, 255, 255, 48), width=1,
+        (cxx - tw / 2 - 10, hy0 + 6, cxx + tw / 2 + 10, hy0 + 31),
+        radius=6, fill=(7, 12, 19, 238), outline=(255, 255, 255, 58), width=1,
     )
-    d.text((cxx, hy0 + 11), txt, font=f9, fill=TEXT_COLOR, anchor="mm")
+    d.text((cxx, hy0 + 19), txt, font=fhdg, fill=TEXT_COLOR, anchor="mm")
     d.polygon(
-        [(cxx - 3.5, hy0 + 20), (cxx + 3.5, hy0 + 20), (cxx, hy0 + 24)],
-        fill=_rgba(AMBER_COLOR, 245),
+        [(cxx - 4.5, hy0 + 33), (cxx + 4.5, hy0 + 33), (cxx, hy0 + 39)],
+        fill=_rgba(AMBER_COLOR, 250),
     )
 
 
 def _stage(task, telem, frames, extras, fi):
-    """Stage pill labels + index of the current one for the top strip."""
+    """Concise stage pill labels + index of the current one for the top strip."""
     n = len(frames)
     s = float(telem["series"][fi])
     last = fi >= n - 1
     ok = extras.get("terminal") == "SUCCESS"
     if task == "quadx":
         parts = str(telem["phase"][fi]).split()  # "WAYPOINT k / n"
-        k, nn = (parts[1], parts[3]) if len(parts) >= 4 else ("1", "?")
-        labels = ["LAUNCH", f"CRUISE WPT {k}/{nn}", "COMPLETE"]
+        k, nn = (parts[1], parts[3]) if len(parts) >= 4 else ("1", "4")
+        labels = ["LAUNCH", f"WPT {k}/{nn}", "DONE"]
         cur = 2 if last else (0 if float(telem["times"][fi]) < 1.0 else 1)
     elif task == "quadx_track":
-        labels = ["SEARCH", "TRACK", "COMPLETE"]
+        labels = ["SEARCH", "TRACK", "DONE"]
         cur = 2 if last else (1 if frames[fi].get("visible") else 0)
     elif task in ("fixedwing", "quadplane"):
         labels = ["LAUNCH", f"WPT {int(frames[fi].get('wpt', 0)) + 1}/4", "DONE"]
@@ -3852,7 +3849,7 @@ def _stage(task, telem, frames, extras, fi):
         labels = ["SLEW", "SETTLE", "LOCKED"]
         cur = 0 if s > 10.0 else (1 if s > 1.0 else 2)
     elif task == "transfer":
-        labels = ["BURN", "COAST", "CIRCULARIZED"]
+        labels = ["BURN", "COAST", "ORBIT"]
         cur = 2 if last else (0 if fi < n // 3 else 1)
     else:  # docking / rendezvous: CWH range thresholds
         labels = ["APPROACH", "PROXIMITY", "CAPTURE"]
@@ -3861,33 +3858,33 @@ def _stage(task, telem, frames, extras, fi):
 
 
 def _draw_stages(d, task, accent, telem, frames, extras, fi):
-    """Sleek centered stage pill strip on top header bar."""
+    """High-legibility centered stage pill strip on top header bar (14 px bold)."""
     W = MAIN_RES[0]
     s = MAIN_RES[1] / 810.0
     labels, cur = _stage(task, telem, frames, extras, fi)
-    f8 = _mono(max(8, int(8.5 * s)))
-    pad, hh, gap = 11.0 * s, 20.0 * s, 14.0 * s
-    widths = [d.textlength(lb, font=f8) + 2 * pad for lb in labels]
+    fp = _font(max(14, int(14 * s)), bold=True)
+    pad, hh, gap = 15.0 * s, 28.0 * s, 16.0 * s
+    widths = [d.textlength(lb, font=fp) + 2 * pad for lb in labels]
     x = (W - (sum(widths) + gap * (len(labels) - 1))) / 2.0
-    y = 14.0 * s
+    y = 11.0 * s
     for i, (lb, wd) in enumerate(zip(labels, widths)):
         if i:
-            d.line((x - gap, y + hh / 2, x, y + hh / 2), fill=(255, 255, 255, 48), width=1)
+            d.line((x - gap, y + hh / 2, x, y + hh / 2), fill=(255, 255, 255, 64), width=2)
         box = (x, y, x + wd, y + hh)
         if i < cur:  # done
-            d.rounded_rectangle(box, radius=hh / 2, fill=(7, 12, 19, 175),
-                                outline=_rgba(accent, 115), width=1)
-            col = _rgba(accent, 220)
+            d.rounded_rectangle(box, radius=hh / 2, fill=(7, 12, 19, 195),
+                                outline=_rgba(accent, 145), width=1)
+            col = _rgba(accent, 240)
         elif i == cur:  # current: crisp luminous pill
             d.rounded_rectangle((x - 2, y - 2, x + wd + 2, y + hh + 2),
-                                radius=hh / 2 + 2, fill=_rgba(accent, 34))
-            d.rounded_rectangle(box, radius=hh / 2, fill=_rgba(accent, 238))
+                                radius=hh / 2 + 2, fill=_rgba(accent, 40))
+            d.rounded_rectangle(box, radius=hh / 2, fill=_rgba(accent, 244))
             col = (7, 12, 19, 255)
         else:  # pending
-            d.rounded_rectangle(box, radius=hh / 2, fill=(7, 12, 19, 130),
-                                outline=(255, 255, 255, 36), width=1)
-            col = (188, 204, 220, 175)
-        d.text((x + pad, y + hh / 2), lb, font=f8, fill=col, anchor="lm")
+            d.rounded_rectangle(box, radius=hh / 2, fill=(7, 12, 19, 155),
+                                outline=(255, 255, 255, 48), width=1)
+            col = (204, 218, 232, 200)
+        d.text((x + wd / 2.0, y + hh / 2.0), lb, font=fp, fill=col, anchor="mm")
         x += wd + gap
 
 
@@ -3913,18 +3910,23 @@ def _dock_rows(f):
 
 
 def _att_sphere(canvas_rgb, d, ov, accent, frames, fi):
-    """STK-style attitude sphere for the CMG task: compact frosted top-right card."""
+    """STK-style attitude sphere for the CMG task: broadcast frosted top-right card (312x252)."""
     sx, sy = MAIN_RES[0] / 1440.0, MAIN_RES[1] / 810.0
-    x0, y0, x1, y1 = int(1136 * sx), int(58 * sy), int(1412 * sx), int(288 * sy)
-    _paste_glass(canvas_rgb, (x0, y0, x1, y1), radius=12, blur=16, tint_alpha=0.72, shadow=True)
+    x0, y0, x1, y1 = int(1100 * sx), int(60 * sy), int(1412 * sx), int(312 * sy)
+    _paste_glass(canvas_rgb, (x0, y0, x1, y1), radius=12, blur=16, tint_alpha=0.76, shadow=True)
     _stroke_glass(d, (x0, y0, x1, y1), radius=12)
-    f8 = _mono(max(8, int(8.5 * sy)), bold=False)
-    d.text((x0 + 13, y0 + 9), "ATTITUDE SPHERE", font=f8, fill=DIM_COLOR)
-    cx, cy = (x0 + x1) / 2.0, y0 + 108 * sy
-    R = 72 * sy
+    fh = _font(max(14, int(14 * sy)), bold=True)
+    fm = _mono(max(14, int(14 * sy)), bold=True)
     f = frames[fi]
     q = np.asarray(f["quat"], float)
     qt = np.asarray(f["target_quat"], float)
+    err = math.degrees(_quat_angle(q, qt))
+    d.text((x0 + 14, y0 + 18), "ATTITUDE", font=fh, fill=(214, 228, 242), anchor="lm")
+    d.text((x1 - 14, y0 + 18), f"ERR {err:.1f}°", font=fm, fill=_rgba(accent, 245), anchor="rm")
+    d.line((x0 + 14, y0 + 34, x1 - 14, y0 + 34), fill=(255, 255, 255, 24), width=1)
+
+    cx, cy = (x0 + x1) / 2.0, y0 + 130 * sy
+    R = 68 * sy
     qrel = _quat_mul_np(np.array((qt[0], -qt[1], -qt[2], -qt[3])), q)
     fwd = np.array((0.45, -0.80, 0.40))
     fwd /= np.linalg.norm(fwd)
@@ -3937,9 +3939,8 @@ def _att_sphere(canvas_rgb, d, ov, accent, frames, fi):
         return (cx + R * float(np.dot(v, right)),
                 cy - R * float(np.dot(v, up)), float(np.dot(v, fwd)))
 
-    f8 = _mono(max(7, int(8 * sy)), bold=False)
-    d.ellipse((cx - R, cy - R, cx + R, cy + R), fill=(12, 18, 26, 46),
-              outline=_rgba(accent, 100), width=1)
+    d.ellipse((cx - R, cy - R, cx + R, cy + R), fill=(12, 18, 26, 54),
+              outline=_rgba(accent, 115), width=1)
     target_col = (239, 198, 116)
 
     def great(axis):
@@ -3952,29 +3953,26 @@ def _att_sphere(canvas_rgb, d, ov, accent, frames, fi):
             pts.append(proj(v))
         for a, b in zip(pts[:-1], pts[1:]):
             if a[2] > 0.0 and b[2] > 0.0:
-                d.line((a[0], a[1], b[0], b[1]), fill=_rgba(target_col, 115), width=1)
+                d.line((a[0], a[1], b[0], b[1]), fill=_rgba(target_col, 120), width=1)
             elif a[2] < 0.0 and b[2] < 0.0:
-                _dash_line(d, a[:2], b[:2], _rgba(target_col, 48), width=1, dash=2, gap=3)
+                _dash_line(d, a[:2], b[:2], _rgba(target_col, 52), width=1, dash=2, gap=3)
 
     for ax in ("xy", "xz", "yz"):
         great(ax)
-    # target triad (yellow) and live body triad (red/green/blue)
+    # Target triad (gold, bold X/Y/Z labels) + live RGB body triad (clean, no overlapping micro-letters)
+    fax = _font(max(14, int(14 * sy)), bold=True)
     for i, (name, col) in enumerate((("X", target_col), ("Y", target_col), ("Z", target_col))):
         e = np.eye(3)[i]
-        px, py, depth = proj(e * 1.14)
-        d.line((cx, cy, px, py), fill=_rgba(col, 200 if depth > 0 else 70), width=2)
-        lx, ly, _ = proj(e * 1.30)
-        d.text((lx, ly), name, font=f8, fill=_rgba(col, 190), anchor="mm")
-    for i, (name, col) in enumerate((("x", LEGEND_COLORS["red"]),
-                                     ("y", LEGEND_COLORS["green"]),
-                                     ("z", LEGEND_COLORS["blue"]))):
+        px, py, depth = proj(e * 1.12)
+        d.line((cx, cy, px, py), fill=_rgba(col, 215 if depth > 0 else 85), width=2)
+        lx, ly, _ = proj(e * 1.32)
+        d.text((lx, ly), name, font=fax, fill=_rgba(col, 230), anchor="mm")
+    for i, col in enumerate((LEGEND_COLORS["red"], LEGEND_COLORS["green"], LEGEND_COLORS["blue"])):
         v = _quat_rot(qrel, np.eye(3)[i])
         px, py, depth = proj(v * 1.08)
-        alpha = 245 if depth > 0 else 110
-        d.line((cx, cy, px, py), fill=_rgba(col, alpha), width=2)
-        lx, ly, _ = proj(v * 1.24)
-        d.text((lx, ly), name, font=f8, fill=_rgba(col, alpha), anchor="mm")
-    # attitude-error arc between the target Z and the live body z
+        alpha = 250 if depth > 0 else 125
+        d.line((cx, cy, px, py), fill=_rgba(col, alpha), width=3)
+    # Attitude-error arc between target Z and live body z
     zb = _quat_rot(qrel, np.array((0.0, 0.0, 1.0)))
     arc = []
     for i in range(17):
@@ -3984,8 +3982,8 @@ def _att_sphere(canvas_rgb, d, ov, accent, frames, fi):
         if n > 1e-9:
             arc.append(proj(v / n * 1.02))
     for a, b in zip(arc[:-1], arc[1:]):
-        _dash_line(d, a[:2], b[:2], _rgba(accent, 170), width=1, dash=3, gap=2)
-    # angular-rate vector, normalised to 0.5 rad/s at the limb
+        _dash_line(d, a[:2], b[:2], _rgba(accent, 185), width=2, dash=3, gap=2)
+    # Angular-rate vector (bold cyan vector, no tiny "w")
     omega = f.get("omega")
     rate_deg = 0.0
     if omega is not None:
@@ -3994,16 +3992,14 @@ def _att_sphere(canvas_rgb, d, ov, accent, frames, fi):
         rate_deg = math.degrees(wn)
         if wn > 1e-9:
             tip = proj(w / wn * min(1.0, wn / 0.5))
-            d.line((cx, cy, tip[0], tip[1]), fill=_rgba(ACCENT_COLOR, 230), width=2)
-            d.ellipse((tip[0] - 3, tip[1] - 3, tip[0] + 3, tip[1] + 3),
-                      outline=_rgba(ACCENT_COLOR, 230))
-            d.text((tip[0] + 6, tip[1] - 6), "w", font=f8, fill=_rgba(ACCENT_COLOR, 230))
-    err = math.degrees(_quat_angle(q, qt))
-    d.text((x0 + 13, y1 - 34), f"ERR {err:5.1f}°", font=f8, fill=_rgba(accent, 230))
-    d.text((x1 - 13, y1 - 34), f"|ω| {rate_deg:4.1f}°/s", font=f8,
-           fill=DIM_COLOR, anchor="ra")
-    d.text((x0 + 13, y1 - 18), "gold target · RGB body · cyan rate",
-           font=_mono(max(7, int(7.5 * sy)), bold=False), fill=FAINT_COLOR)
+            d.line((cx, cy, tip[0], tip[1]), fill=_rgba(ACCENT_COLOR, 245), width=3)
+            d.ellipse((tip[0] - 4, tip[1] - 4, tip[0] + 4, tip[1] + 4),
+                      outline=_rgba(ACCENT_COLOR, 245), width=2)
+    # Clean bold bottom readout (zero micro-footnote!)
+    d.line((x0 + 14, y1 - 38, x1 - 14, y1 - 38), fill=(255, 255, 255, 24), width=1)
+    d.text((x0 + 14, y1 - 19), "RATE", font=fh, fill=(190, 208, 226), anchor="lm")
+    d.text((x1 - 14, y1 - 19), f"{rate_deg:.1f} °/s", font=_mono(max(15, int(15 * sy)), bold=True),
+           fill=TEXT_COLOR, anchor="rm")
 
 
 def _plan_context(task, frames, extras):
@@ -4060,15 +4056,16 @@ def _plan_context(task, frames, extras):
 
 
 def _draw_plan(canvas_rgb, d, ov, task, accent, ctx, frames, fi, yaw):
-    """North-up 2D tactical plan view: sleek compact frosted top-right card (276x204)."""
+    """North-up 2D tactical plan view: broadcast frosted top-right card (312x240)."""
     sx, sy = MAIN_RES[0] / 1440.0, MAIN_RES[1] / 810.0
-    px0, py0, px1, py1 = int(1136 * sx), int(58 * sy), int(1412 * sx), int(262 * sy)
-    _paste_glass(canvas_rgb, (px0, py0, px1, py1), radius=12, blur=16, tint_alpha=0.72, shadow=True)
+    px0, py0, px1, py1 = int(1100 * sx), int(60 * sy), int(1412 * sx), int(300 * sy)
+    _paste_glass(canvas_rgb, (px0, py0, px1, py1), radius=12, blur=16, tint_alpha=0.76, shadow=True)
     _stroke_glass(d, (px0, py0, px1, py1), radius=12)
-    f8 = _mono(max(8, int(8.5 * sy)), bold=False)
-    d.text((px0 + 13, py0 + 9), "PLAN", font=f8, fill=DIM_COLOR)
-    mx0, my0 = px0 + int(14 * sx), py0 + int(28 * sy)
-    mx1, my1 = px1 - int(14 * sx), py1 - int(32 * sy)
+    fh = _font(max(14, int(14 * sy)), bold=True)
+    fm = _mono(max(14, int(14 * sy)), bold=True)
+    d.text((px0 + 14, py0 + 18), "PLAN", font=fh, fill=(214, 228, 242), anchor="lm")
+    mx0, my0 = px0 + int(16 * sx), py0 + int(40 * sy)
+    mx1, my1 = px1 - int(16 * sx), py1 - int(38 * sy)
     mcxx, mcyy = (mx0 + mx1) / 2.0, (my0 + my1) / 2.0
     scale = min(mx1 - mx0, my1 - my0) / 2.0 / ctx["half"]
     c = ctx["center"]
@@ -4079,11 +4076,14 @@ def _draw_plan(canvas_rgb, d, ov, task, accent, ctx, frames, fi, yaw):
         return (mcxx + (pt[0] - c[0]) * scale, mcyy - (pt[1] - c[1]) * scale)
 
     if task in ("docking", "rendezvous"):
-        hdr = f"AT {cur[0]:+.1f}  RAD {cur[1]:+.1f} m"
+        hdr = f"AT {cur[0]:+.0f}  R {cur[1]:+.0f} m" if max(abs(cur[0]), abs(cur[1])) >= 100 else f"AT {cur[0]:+.1f}  R {cur[1]:+.1f} m"
+    elif ctx["units"] == "km":
+        hdr = f"{cur[0]:+.0f}, {cur[1]:+.0f} km"
     else:
-        hdr = f"E {cur[0]:+.1f}  N {cur[1]:+.1f} {'km' if ctx['units'] == 'km' else 'm'}"
-    d.text((px1 - 13, py0 + 9), hdr, font=f8, fill=_rgba(accent, 230), anchor="ra")
-    d.line((px0 + 12, py0 + 25, px1 - 12, py0 + 25), fill=(255, 255, 255, 20), width=1)
+        hdr = f"E {cur[0]:+.0f}  N {cur[1]:+.0f} m" if max(abs(cur[0]), abs(cur[1])) >= 100 else f"E {cur[0]:+.1f}  N {cur[1]:+.1f} m"
+    hdr = _fit(d, hdr, fm, (px1 - px0) - 96)
+    d.text((px1 - 14, py0 + 18), hdr, font=fm, fill=_rgba(accent, 245), anchor="rm")
+    d.line((px0 + 14, py0 + 34, px1 - 14, py0 + 34), fill=(255, 255, 255, 24), width=1)
     # faint grid at 1/2/5 x 10^n steps
     raw = 2.0 * ctx["half"] / 6.0
     p10 = 10.0 ** math.floor(math.log10(max(raw, 1e-12)))
@@ -4093,61 +4093,58 @@ def _draw_plan(canvas_rgb, d, ov, task, accent, ctx, frames, fi, yaw):
     gx = math.ceil(xw0 / step) * step
     while gx <= xw1:
         x = mp((gx, 0.0))[0]
-        d.line((x, my0, x, my1), fill=(255, 255, 255, 11), width=1)
+        d.line((x, my0, x, my1), fill=(255, 255, 255, 13), width=1)
         gx += step
     gy = math.ceil(yw0 / step) * step
     while gy <= yw1:
         y = mp((0.0, gy))[1]
-        d.line((mx0, y, mx1, y), fill=(255, 255, 255, 11), width=1)
+        d.line((mx0, y, mx1, y), fill=(255, 255, 255, 13), width=1)
         gy += step
     origin = mp((0.0, 0.0))
     if ctx["earth"]:  # transfer: Earth disc + dashed target circle
         rr = ctx["earth"] * scale
         d.ellipse((origin[0] - rr, origin[1] - rr, origin[0] + rr, origin[1] + rr),
-                  fill=(28, 62, 116, 150), outline=_rgba((122, 162, 247), 120))
+                  fill=(28, 62, 116, 155), outline=_rgba((122, 162, 247), 130))
     if ctx["goal_ring"]:
-        _dash_circle(d, origin, ctx["goal_ring"] * scale, _rgba(accent, 90))
+        _dash_circle(d, origin, ctx["goal_ring"] * scale, _rgba(accent, 105))
+    # Clean color-coded range rings (no colliding tiny text labels!)
     for r, kind in ctx["rings"]:
         rr = r * scale
         box = (origin[0] - rr, origin[1] - rr, origin[0] + rr, origin[1] + rr)
-        lx, ly = origin[0], origin[1] - rr - 7  # micro label on the ring top
         if kind == "goal":
-            d.ellipse(box, outline=_rgba(MINT_COLOR, 210), width=1)
-            d.text((lx, ly), f"GOAL {r:g}m", font=f8, fill=_rgba(MINT_COLOR, 180), anchor="mm")
+            d.ellipse(box, outline=_rgba(MINT_COLOR, 225), width=2)
         elif kind == "keep":
-            _dash_circle(d, origin, rr, _rgba(BAD_COLOR, 160))
-            d.text((lx, ly), f"KEEP {r:g}m", font=f8, fill=_rgba(BAD_COLOR, 160), anchor="mm")
+            _dash_circle(d, origin, rr, _rgba(BAD_COLOR, 185), width=1)
         else:
-            _dash_circle(d, origin, rr, (255, 255, 255, 44))
-            d.text((lx, ly), f"{r:g}m", font=f8, fill=FAINT_COLOR, anchor="mm")
+            _dash_circle(d, origin, rr, (255, 255, 255, 58), width=1)
     for ox, oy, orad in ctx["occluders"]:
-        rr = max(2.0, orad * scale)
+        rr = max(2.5, orad * scale)
         d.ellipse((mp((ox, oy))[0] - rr, mp((ox, oy))[1] - rr,
                    mp((ox, oy))[0] + rr, mp((ox, oy))[1] + rr),
-                  outline=(255, 255, 255, 40))
+                  outline=(255, 255, 255, 52), width=1)
     # planned route (dim dashed) and remaining legs (faint)
     f = frames[fi]
     if ctx["wps"] is not None:
-        _dash_poly(d, [mp(p) for p in ctx["wps"]], _rgba(DIM_COLOR, 90), 1, 5, 4)
+        _dash_poly(d, [mp(p) for p in ctx["wps"]], _rgba(DIM_COLOR, 100), 1, 5, 4)
         k = int(f.get("wpt", 0))
         _dash_poly(d, [mp(cur)] + [mp(p) for p in ctx["wps"][k:]],
-                   _rgba(accent, 70), 1, 4, 5)
+                   _rgba(accent, 80), 1, 4, 5)
     if ctx["tgt"] is not None:
-        _dash_poly(d, [mp(p) for p in ctx["tgt"]], _rgba(BAD_COLOR, 80), 1, 5, 4)
+        _dash_poly(d, [mp(p) for p in ctx["tgt"]], _rgba(BAD_COLOR, 95), 1, 5, 4)
     if task in ("rocket", "docking", "rendezvous"):
-        _dash_line(d, mp(cur), origin, _rgba(accent, 60), 1, 4, 5)
+        _dash_line(d, mp(cur), origin, _rgba(accent, 75), 1, 4, 5)
     # flown trail (accent solid; CWH gets a soft glow underlay)
     stride = max(1, (fi + 1) // 600)
     trail_pts = [mp(p) for p in path[: fi + 1 : stride]]
     cwh = task in ("docking", "rendezvous")
     if len(trail_pts) > 1:
         if cwh:
-            d.line(trail_pts, fill=_rgba(accent, 60), width=4, joint="curve")
-        d.line(trail_pts, fill=_rgba(accent, 235 if cwh else 210), width=2, joint="curve")
+            d.line(trail_pts, fill=_rgba(accent, 65), width=4, joint="curve")
+        d.line(trail_pts, fill=_rgba(accent, 240 if cwh else 220), width=2, joint="curve")
     # start square, final-goal diamond, active-target ring, missile link
     s0 = mp(path[0])
     d.rectangle((s0[0] - 4, s0[1] - 4, s0[0] + 4, s0[1] + 4),
-                outline=(238, 244, 250, 170), width=1)
+                outline=(238, 244, 250, 185), width=1)
     goal = None
     if ctx["wps"] is not None:
         goal = ctx["wps"][-1]
@@ -4158,7 +4155,7 @@ def _draw_plan(canvas_rgb, d, ov, task, accent, ctx, frames, fi, yaw):
     if goal is not None:
         g = mp(goal)
         d.polygon([(g[0], g[1] - 6), (g[0] + 6, g[1]), (g[0], g[1] + 6), (g[0] - 6, g[1])],
-                  outline=_rgba(MINT_COLOR, 200))
+                  outline=_rgba(MINT_COLOR, 215))
     active = None
     if task in ("quadx", "fixedwing", "quadplane"):
         active = np.asarray(f["goal"], float)[:2]
@@ -4169,19 +4166,19 @@ def _draw_plan(canvas_rgb, d, ov, task, accent, ctx, frames, fi, yaw):
     if active is not None:
         a = mp(active)
         col = BAD_COLOR if task in ("quadx_track", "missile") else AMBER_COLOR
-        d.ellipse((a[0] - 7, a[1] - 7, a[0] + 7, a[1] + 7), outline=_rgba(col, 220), width=2)
+        d.ellipse((a[0] - 7, a[1] - 7, a[0] + 7, a[1] + 7), outline=_rgba(col, 235), width=2)
     if task == "missile":
         d.line((mp(cur), mp(np.asarray(f["tgt"], float)[:2])),
-               fill=_rgba(AMBER_COLOR, 110), width=1)
+               fill=_rgba(AMBER_COLOR, 125), width=1)
     if task == "rocket":
-        d.line((origin[0] - 7, origin[1], origin[0] + 7, origin[1]),
-               fill=_rgba(accent, 160), width=1)
-        d.line((origin[0], origin[1] - 7, origin[0], origin[1] + 7),
-               fill=_rgba(accent, 160), width=1)
-    # ownship heading triangle; the quat-less tasks steer by velocity / facing
+        d.line((origin[0] - 8, origin[1], origin[0] + 8, origin[1]),
+               fill=_rgba(accent, 180), width=2)
+        d.line((origin[0], origin[1] - 8, origin[0], origin[1] + 8),
+               fill=_rgba(accent, 180), width=2)
+    # ownship heading triangle
     if task in ("docking", "rendezvous"):
         p = np.asarray(f["pos"], float)
-        v = np.array((-p[1], -p[0]))  # faces the station; plan coords swapped
+        v = np.array((-p[1], -p[0]))
     elif task == "transfer":
         i0, i1 = max(0, fi - 1), min(len(frames) - 1, fi + 1)
         v = path[i1] - path[i0]
@@ -4190,72 +4187,73 @@ def _draw_plan(canvas_rgb, d, ov, task, accent, ctx, frames, fi, yaw):
     if np.linalg.norm(v) < 1e-9:
         v = np.array((1.0, 0.0))
     v = v / np.linalg.norm(v)
-    dx, dy = float(v[0]), -float(v[1])  # screen direction (north up)
+    dx, dy = float(v[0]), -float(v[1])
     cp = mp(cur)
-    tn, tb = (13.0, 7.0) if cwh else (9.0, 5.0)
+    tn, tb = (13.0, 7.0) if cwh else (10.0, 5.5)
     bx_, by_ = cp[0] - dx * tb, cp[1] - dy * tb
     d.polygon([(cp[0] + dx * tn, cp[1] + dy * tn),
                (bx_ - dy * tb, by_ + dx * tb), (bx_ + dy * tb, by_ - dx * tb)],
-              fill=_rgba(accent, 240))
-    # north arrow + scale bar
-    nx, ny = mx1 - 8, my0 + 20
-    d.line((nx, ny, nx, ny - 12), fill=_rgba(accent, 200), width=1)
-    d.polygon([(nx - 3, ny - 8), (nx + 3, ny - 8), (nx, ny - 14)], fill=_rgba(accent, 200))
-    d.text((nx, ny + 3), "N", font=f8, fill=DIM_COLOR, anchor="ma")
+              fill=_rgba(accent, 248))
+    # North arrow + bold N (>=14 px)
+    nx, ny = mx1 - 10, my0 + 20
+    d.line((nx, ny, nx, ny - 14), fill=_rgba(accent, 230), width=2)
+    d.polygon([(nx - 4, ny - 9), (nx + 4, ny - 9), (nx, ny - 16)], fill=_rgba(accent, 230))
+    d.text((nx, ny + 4), "N", font=fh, fill=(208, 224, 240), anchor="ma")
+    # Crisp bottom scale bar (>=14 px bold)
     raw_len = (mx1 - mx0) * 0.30 / scale
     p10 = 10.0 ** math.floor(math.log10(max(raw_len, 1e-12)))
     L = max((m * p10 for m in (1.0, 2.0, 5.0) if m * p10 <= raw_len), default=p10)
-    bx, by = mx0 + 2, py1 - int(16 * sy)
-    d.line((bx, by, bx + L * scale, by), fill=(238, 244, 250, 200), width=2)
-    d.line((bx, by - 3, bx, by + 3), fill=(238, 244, 250, 200), width=1)
-    d.line((bx + L * scale, by - 3, bx + L * scale, by + 3), fill=(238, 244, 250, 200), width=1)
+    bx, by = mx0 + 2, py1 - int(18 * sy)
+    d.line((bx, by, bx + L * scale, by), fill=(240, 246, 252, 225), width=2)
+    d.line((bx, by - 4, bx, by + 4), fill=(240, 246, 252, 225), width=2)
+    d.line((bx + L * scale, by - 4, bx + L * scale, by + 4), fill=(240, 246, 252, 225), width=2)
     if ctx["units"] == "km":
         lab = f"{L:g} km"
     else:
         lab = f"{L / 1000.0:g} km" if L >= 1000.0 else f"{L:g} m"
-    d.text((bx + L * scale + 7, by), lab, font=f8, fill=DIM_COLOR, anchor="lm")
-    if cwh:  # terminal-phase detail lives in the chaser-centred zoom inset
+    d.text((bx + L * scale + 9, by), lab, font=fm, fill=(214, 228, 242), anchor="lm")
+    if cwh:
         _draw_plan_zoom(d, ov, accent, ctx, frames, fi, (px0, py0, py1))
 
 
 def _draw_plan_zoom(d, ov, accent, ctx, frames, fi, panel):
-    """Chaser-centred zoom sub-inset, bottom-left of the CWH plan panel."""
+    """Chaser-centred zoom sub-inset, bottom-left of the CWH plan panel (13 px bold range)."""
     from PIL import Image, ImageDraw
 
     s = MAIN_RES[1] / 810.0
     px0, _, py1 = panel
-    zw, zh = int(94 * s), int(70 * s)
-    zx0 = px0 + int(12 * s)
-    zy0 = py1 - int(32 * s) - zh
+    zw, zh = int(112 * s), int(84 * s)
+    zx0 = px0 + int(14 * s)
+    zy0 = py1 - int(38 * s) - zh
     path = ctx["path"]
     cur = path[fi]
-    rng = float(np.linalg.norm(cur))  # station sits at the plan origin
+    rng = float(np.linalg.norm(cur))
     half = max(20.0, 3.5 * rng) / 2.0
-    zscale = (min(zw, zh - 14) - 10) / 2.0 / half
-    zcx, zcy = zw / 2.0, 7.0 + (zh - 14) / 2.0  # 14 px header strip
+    zscale = (min(zw, zh - 22) - 10) / 2.0 / half
+    zcx, zcy = zw / 2.0, 12.0 + (zh - 22) / 2.0
 
     def zm(pt):
         return (zcx + (pt[0] - cur[0]) * zscale, zcy - (pt[1] - cur[1]) * zscale)
 
     zim = Image.new("RGBA", (zw, zh), (0, 0, 0, 0))
     zd = ImageDraw.Draw(zim)
-    zd.rectangle((0, 0, zw - 1, zh - 1), fill=(10, 16, 22, 215))
+    zd.rounded_rectangle((0, 0, zw - 1, zh - 1), radius=6, fill=(10, 16, 22, 224))
     o = zm((0.0, 0.0))
-    for r, kind in ctx["rings"]:  # same station-centred rings, zoomed
+    for r, kind in ctx["rings"]:
         rr = r * zscale
         box = (o[0] - rr, o[1] - rr, o[0] + rr, o[1] + rr)
         if kind == "goal":
-            zd.ellipse(box, outline=_rgba(MINT_COLOR, 215), width=1)
+            zd.ellipse(box, outline=_rgba(MINT_COLOR, 225), width=2)
         elif kind == "keep":
-            _dash_circle(zd, o, rr, _rgba(BAD_COLOR, 165))
+            _dash_circle(zd, o, rr, _rgba(BAD_COLOR, 180))
         else:
-            _dash_circle(zd, o, rr, (255, 255, 255, 48))
-    zd.line([zm(p) for p in path[: fi + 1]], fill=_rgba(accent, 70), width=4)
-    zd.line([zm(p) for p in path[: fi + 1]], fill=_rgba(accent, 240), width=2)
+            _dash_circle(zd, o, rr, (255, 255, 255, 55))
+    zd.line([zm(p) for p in path[: fi + 1]], fill=_rgba(accent, 75), width=4)
+    zd.line([zm(p) for p in path[: fi + 1]], fill=_rgba(accent, 245), width=2)
     zd.rectangle((o[0] - 3, o[1] - 3, o[0] + 3, o[1] + 3),
-                 outline=(238, 244, 250, 190), width=1)
+                 outline=(238, 244, 250, 200), width=1)
     p = np.asarray(frames[fi]["pos"], float)
-    v = np.array((-p[1], -p[0]))  # chaser faces the station; plan axes swapped
+    v = np.array((-p[1], -p[0]))
     if np.linalg.norm(v) < 1e-9:
         v = np.array((1.0, 0.0))
     v = v / np.linalg.norm(v)
@@ -4263,13 +4261,12 @@ def _draw_plan_zoom(d, ov, accent, ctx, frames, fi, panel):
     cp = zm(cur)
     bx_, by_ = cp[0] - dx * 7, cp[1] - dy * 7
     zd.polygon([(cp[0] + dx * 12, cp[1] + dy * 12), (bx_ - dy * 7, by_ + dx * 7),
-                (bx_ + dy * 7, by_ - dx * 7)], fill=_rgba(accent, 245))
+                (bx_ + dy * 7, by_ - dx * 7)], fill=_rgba(accent, 250))
     ov.alpha_composite(zim, (zx0, zy0))
-    f7 = _mono(max(7, int(8 * s)), bold=False)
-    d.rectangle((zx0, zy0, zx0 + zw - 1, zy0 + zh - 1), outline=_rgba(accent, 90), width=1)
-    d.text((zx0 + 8, zy0 + 4), "ZOOM", font=f7, fill=FAINT_COLOR)
-    d.text((zx0 + zw - 8, zy0 + 4), f"R {rng:.1f} m", font=f7,
-           fill=_rgba(accent, 215), anchor="ra")
+    fz = _mono(max(13, int(13 * s)), bold=True)
+    d.rounded_rectangle((zx0, zy0, zx0 + zw - 1, zy0 + zh - 1), radius=6,
+                        outline=_rgba(accent, 120), width=1)
+    d.text((zx0 + 8, zy0 + 5), _fmt_range(rng), font=fz, fill=_rgba(accent, 245))
 
 
 def _fmt_range(m):
@@ -4329,10 +4326,10 @@ def _occluded(sx, sy, dist):
 
 
 def _tag(d, sx, sy, color, label, dim):
-    """Corner-bracket box + anchor dot + leadered mono label at a screen point."""
+    """Corner-bracket box + anchor dot + crisp >=14 px leadered callout pill."""
     s = MAIN_RES[1] / 810.0
     b, arm = int(22 * s), int(9 * s)
-    col = _rgba(color, 110 if dim else 235)
+    col = _rgba(color, 130 if dim else 245)
     for cx, cy, dx, dy in ((sx - b, sy - b, 1, 1), (sx + b, sy - b, -1, 1),
                            (sx - b, sy + b, 1, -1), (sx + b, sy + b, -1, -1)):
         if dim:
@@ -4341,22 +4338,22 @@ def _tag(d, sx, sy, color, label, dim):
         else:
             d.line((cx, cy, cx + dx * arm, cy), fill=col, width=2)
             d.line((cx, cy, cx, cy + dy * arm), fill=col, width=2)
-    d.ellipse((sx - 2, sy - 2, sx + 2, sy + 2), fill=col)
-    f8 = _mono(max(7, int(8 * s)))
-    tw = d.textlength(label, font=f8)
-    lx = sx + b + 10
+    d.ellipse((sx - 2.5, sy - 2.5, sx + 2.5, sy + 2.5), fill=col)
+    ft = _mono(max(14, int(14 * s)), bold=True)
+    tw = d.textlength(label, font=ft)
+    lx = sx + b + 12
     edge = sx + b
-    if lx + tw + 6 > MAIN_RES[0] - 40:
-        lx = sx - b - 10 - tw - 6  # flip to the left of the box at the edge
+    if lx + tw + 14 > MAIN_RES[0] - 40:
+        lx = sx - b - 12 - tw - 10
         edge = sx - b
-    ly = max(40.0, sy - b - 13)
-    d.line((edge, sy - b, lx + (0 if lx > sx else tw + 6), ly + 10),
-           fill=_rgba(color, 120), width=1)
+    ly = max(56.0, sy - b - 20)
+    d.line((edge, sy - b, lx + (-6 if lx > sx else tw + 8), ly + 11),
+           fill=_rgba(color, 145), width=2)
     d.rounded_rectangle(
-        (lx - 4, ly - 1, lx + tw + 6, ly + 13), radius=4,
-        fill=(7, 12, 19, 190), outline=(255, 255, 255, 36), width=1,
+        (lx - 7, ly - 2, lx + tw + 9, ly + 22), radius=6,
+        fill=(7, 12, 19, 208), outline=(255, 255, 255, 48), width=1,
     )
-    d.text((lx + 1, ly + 1), label, font=f8, fill=col)
+    d.text((lx + 1, ly + 10), label, font=ft, fill=col, anchor="lm")
 
 
 def _draw_target_tags(d, task, accent, frames, fi):
@@ -4477,9 +4474,9 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
     elif task == "quadx_track":
         # Minimalist modern urban courtyard with architectural glass-band towers & UGV rover
         build_urban_plaza(scene, gs, _model, extras["occluders"])
-        ents["body"] = _model(scene, "quadrotor_hq", build_quadrotor_hq(), scale=14.0)
-        _add_quadrotor_motion(scene, ents, 14.0)
-        ents["target"] = _model(scene, "ugv_rover", build_ugv_target_hq(), scale=1.0, pos=first["tgt"])
+        ents["body"] = _model(scene, "quadrotor_hq", build_quadrotor_hq(), scale=8.0)
+        _add_quadrotor_motion(scene, ents, 8.0)
+        ents["target"] = _model(scene, "ugv_rover", build_ugv_target_hq(), scale=1.4, pos=first["tgt"])
         for x, y, radius, _height in extras["occluders"]:
             _STATIC_SHADOWS.append((x, y, radius * 1.25, radius * 1.25, 0.0, 0.35))
         ents["los"] = []
@@ -4751,19 +4748,21 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
         # High-altitude (4 km) above-the-clouds engagement: real 3D billowy cumulus
         # cloud-deck mesh at z=1150..1950 m + AIM-120D interceptor + stealth fighter target
         build_cloud_deck(scene, gs)
-        ents["body"] = _model(scene, "amraam_hq", build_missile_hq(), scale=200.0)
-        _add_missile_motion(scene, ents, 200.0)
+        _m_scale = 35.0
+        _t_scale = 2.5  # build_fighter_target_hq is 10x -> 25x total (>3x longer than missile)
+        ents["body"] = _model(scene, "amraam_hq", build_missile_hq(), scale=_m_scale)
+        _add_missile_motion(scene, ents, _m_scale)
         ents["me"] = None
         ents["target"] = _model(
-            scene, "fighter_hq", build_fighter_target_hq(), scale=1.0
+            scene, "fighter_hq", build_fighter_target_hq(), scale=_t_scale
         )
         flame_t = np.linspace(0.0, 1.0, 40)
-        flame_r = tuple(26.0 * (1.0 - t) ** 0.9 + 0.8 for t in flame_t)
+        flame_r = tuple(4.8 * (1.0 - t) ** 0.9 + 0.25 for t in flame_t)
         ents["flame"] = _flame_chain(
             scene, flame_r, steps=[0.30 * r for r in flame_r]
         )
         ents["flame_nozzle"] = _marker(
-            scene, 10.0, (0.0, 0.0, 0.0, 1.0),
+            scene, 2.0, (0.0, 0.0, 0.0, 1.0),
             HIDDEN, emissive=(1.0, 0.92, 0.74), opacity=1.0,
         )
         ents["los"] = []
@@ -5211,7 +5210,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 ents["target"].set_quat(_quat_x_to(tv))
             target_path.append(tgt_p)
             if ents.get("target_trail") is not None:
-                _update_trail(ents["target_trail"], target_path, clearance=85.0)
+                _update_trail(ents["target_trail"], target_path, clearance=210.0)
         if task == "quadx_track":
             tgt_p = np.asarray(f["tgt"], float)
             ents["target"].set_pos((float(tgt_p[0]), float(tgt_p[1]), 0.0))
@@ -5248,7 +5247,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
             clearance = {
                 "quadx": 0.65,
                 "rocket": 100.0,
-                "missile": 320.0,
+                "missile": 58.0,
                 "quadx_track": 2.5,
                 "docking": 6.0,
                 "rendezvous": 16.0,
@@ -5324,7 +5323,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 lookat=tuple(mid_tr + np.array((0.0, 0.0, 2.2))),
                 up=WORLD_UP,
             )
-            yaw, pitch, dist = math.radians(122.0), math.radians(-25.0), 1.8
+            yaw, pitch, dist = math.radians(122.0), math.radians(-25.0), 1.15
             off = np.array(
                 (
                     dist * math.cos(pitch) * math.cos(yaw),
@@ -5333,14 +5332,14 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 )
             )
             ents["close_cam"].set_pose(
-                pos=tuple(p + off), lookat=tuple(p + np.array((0.0, 0.0, 0.12))),
+                pos=tuple(p + off), lookat=tuple(p + np.array((0.0, 0.0, 0.08))),
                 up=WORLD_UP
             )
             state = _state_task(
                 "QuadX-Track",
                 ("Altitude", f"{p[2]:.2f} m"),
                 [("Target", "VISIBLE" if f["visible"] else "LOST"),
-                 ("Body", "scaled 14x")],
+                 ("Body", "scaled 8x")],
                 [("red", "ground target"), ("grey", "LOS occluder"),
                  ("white", "line of sight")],
                 "fixed global · true target · throttle-driven props",
@@ -5707,9 +5706,9 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                     canvas = Image.fromarray(rgb)
                     d = ImageDraw.Draw(canvas, "RGBA")
                     d.text(
-                        (pr[0], pr[1]), "2000 km", font=_mono(12),
-                        fill=(238, 244, 250, 235), anchor="mm",
-                        stroke_width=2, stroke_fill=(2, 7, 12, 190),
+                        (pr[0], pr[1]), "2000 km", font=_mono(16, bold=True),
+                        fill=(242, 247, 252, 245), anchor="mm",
+                        stroke_width=3, stroke_fill=(2, 7, 12, 210),
                     )
                     rgb = np.asarray(canvas)
             rgb_frames.append(rgb)
@@ -5767,26 +5766,26 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 flame = ents["flame"]
                 n = flame["rings"]
                 parts = flame["parts"]
-                acc = 300.0 + np.cumsum(flame["steps"]) * flick
+                acc = 52.5 + np.cumsum(flame["steps"]) * flick
                 for idx, m in enumerate(flame["marks"]):
                     k = idx // parts
                     t = k / max(n - 1, 1)
                     ph = flame["phase"][idx]
                     ox, oy = flame["offs"][idx]
                     # turbulent swirl grows downstream of the nozzle
-                    wob = 1.0 + 7.0 * t ** 1.5
+                    wob = 0.2 + 1.2 * t ** 1.5
                     off = (
                         side * (ox + wob * math.sin(fi * 1.8 + ph * 3.0))
                         + up2 * (oy + wob * math.cos(fi * 1.4 + ph * 2.0))
                     )
                     dist = acc[k] + flame["dz"][idx] * 0.6 * math.sin(fi * 2.1 + ph * 2.0)
                     m.set_pos(tuple(p + back * dist + off))
-                ents["flame_nozzle"].set_pos(tuple(p + back * 288.0))
+                ents["flame_nozzle"].set_pos(tuple(p + back * 50.5))
                 _PLUME = (
-                    tuple(float(v) for v in (p + back * 292.0)),
+                    tuple(float(v) for v in (p + back * 51.0)),
                     tuple(float(v) for v in back),
                     float(np.sum(ents["flame"]["steps"])) * flick,
-                    22.0,
+                    4.2,
                     float(fi),
                 )
             else:
@@ -5812,7 +5811,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 ("Altitude", f"{p[2] / 1000.0:.2f} km"),
                 _missile_rows(f["surfaces"]),
                 [("yellow", "missile + locator"), ("red", "target aircraft")],
-                "fin actuation + plume · missile 200x · target 10x",
+                "fin actuation + plume · missile 35x · target 25x",
                 fi,
                 terminal if fi == n_frames - 1 else None,
             )
