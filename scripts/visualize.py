@@ -2585,18 +2585,18 @@ _STATIC_SHADOWS = []  # fixed occluder/pad shadows for the current scene
 # rx / ry are the ground-projected half-lengths along body x / y; the last
 # value gates the shadow off above the given altitude.
 _SHADOW_SPECS = {
-    "quadx": (0.08, 0.08, 0.36, 30.0),
-    "quadx_track": (0.08, 0.08, 0.38, 30.0),
+    "quadx": (0.24, 0.24, 0.36, 30.0),
+    "quadx_track": (0.24, 0.24, 0.38, 30.0),
     "fixedwing": (0.90, 1.05, 0.38, 60.0),
     "quadplane": (0.95, 1.10, 0.36, 60.0),
 }
 _CLOSE_SCALE = {
-    "quadx": "1x",
-    "quadx_track": "1x",
+    "quadx": "5x",
+    "quadx_track": "5x",
     "fixedwing": "1x",
     "quadplane": "1x",
     "rocket": "1x",
-    "missile": "1x",
+    "missile": "10x",
     "satellite": "1x",
     "transfer": "1x",
     "docking": "1x",
@@ -4451,8 +4451,9 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
     if task == "quadx":
         # ETH / UZH indoor autonomous drone flight arena (MoCap studio)
         build_mocap_arena(scene, gs, _model)
-        ents["body"] = _model(scene, "quadrotor_hq", build_quadrotor_hq(), scale=1.0)
-        _add_quadrotor_motion(scene, ents, 1.0)
+        # cf2x mesh is 7.8 cm (nano-drone); 5x (~0.39 m) matches a standard research quadrotor
+        ents["body"] = _model(scene, "quadrotor_hq", build_quadrotor_hq(), scale=5.0)
+        _add_quadrotor_motion(scene, ents, 5.0)
         # Floating holographic emerald/cyan racing gate ring (no vertical stick!)
         gx, gy, gz = (float(v) for v in extras["target"])
         ents["goal"] = _marker(scene, 0.055, (0.20, 1.0, 0.72, 1.0), (gx, gy, gz),
@@ -4474,8 +4475,9 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
     elif task == "quadx_track":
         # Minimalist modern urban courtyard with architectural glass-band towers & UGV rover
         build_urban_plaza(scene, gs, _model, extras["occluders"])
-        ents["body"] = _model(scene, "quadrotor_hq", build_quadrotor_hq(), scale=1.0)
-        _add_quadrotor_motion(scene, ents, 1.0)
+        # 5x (~0.39 m quadrotor) vs 1.0x (~1.56 m UGV rover): 4x smaller than ground vehicle
+        ents["body"] = _model(scene, "quadrotor_hq", build_quadrotor_hq(), scale=5.0)
+        _add_quadrotor_motion(scene, ents, 5.0)
         ents["target"] = _model(scene, "ugv_rover", build_ugv_target_hq(), scale=1.0, pos=first["tgt"])
         for x, y, radius, _height in extras["occluders"]:
             _STATIC_SHADOWS.append((x, y, radius * 1.25, radius * 1.25, 0.0, 0.35))
@@ -4748,8 +4750,10 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
         # High-altitude (4 km) above-the-clouds engagement: real 3D billowy cumulus
         # cloud-deck mesh at z=1150..1950 m + AIM-120D interceptor + stealth fighter target
         build_cloud_deck(scene, gs)
-        _m_scale = 1.0   # true 1:1 AIM-120D (~3.1 m length)
-        _t_scale = 0.1   # build_fighter_target_hq is authored at 10x -> 0.1 gives true ~13.4 m fighter
+        # Uniform 10x display scale for BOTH missile (3.11 m -> 31.1 m) and fighter
+        # (17.2 m -> 172 m): exact 1:5.5 real-world proportion, visible at km range.
+        _m_scale = 10.0
+        _t_scale = 1.0
         ents["body"] = _model(scene, "amraam_hq", build_missile_hq(), scale=_m_scale)
         _add_missile_motion(scene, ents, _m_scale)
         ents["me"] = None
@@ -4757,12 +4761,12 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
             scene, "fighter_hq", build_fighter_target_hq(), scale=_t_scale
         )
         flame_t = np.linspace(0.0, 1.0, 40)
-        flame_r = tuple(0.14 * (1.0 - t) ** 0.9 + 0.02 for t in flame_t)
+        flame_r = tuple(1.4 * (1.0 - t) ** 0.9 + 0.12 for t in flame_t)
         ents["flame"] = _flame_chain(
-            scene, flame_r, steps=[0.35 * r for r in flame_r]
+            scene, flame_r, steps=[0.32 * r for r in flame_r]
         )
         ents["flame_nozzle"] = _marker(
-            scene, 0.09, (0.0, 0.0, 0.0, 1.0),
+            scene, 0.75, (0.0, 0.0, 0.0, 1.0),
             HIDDEN, emissive=(1.0, 0.92, 0.74), opacity=1.0,
         )
         ents["los"] = []
@@ -5208,7 +5212,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 ents["target"].set_quat(_quat_x_to(tv))
             target_path.append(tgt_p)
             if ents.get("target_trail") is not None:
-                _update_trail(ents["target_trail"], target_path, clearance=8.5)
+                _update_trail(ents["target_trail"], target_path, clearance=85.0)
         if task == "quadx_track":
             tgt_p = np.asarray(f["tgt"], float)
             ents["target"].set_pos((float(tgt_p[0]), float(tgt_p[1]), 0.0))
@@ -5243,10 +5247,10 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
             # 83 m tall at 16x and the space chasers are 5 / 14 m long, so
             # without clearance the trail looks like a spike through the nose
             clearance = {
-                "quadx": 0.12,
+                "quadx": 0.38,
                 "rocket": 6.0,
-                "missile": 2.0,
-                "quadx_track": 0.15,
+                "missile": 18.0,
+                "quadx_track": 0.42,
                 "docking": 1.2,
                 "rendezvous": 2.4,
                 "fixedwing": 1.5,
@@ -5281,7 +5285,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                     lookat=tuple(mid + np.array((0.0, 0.0, 0.85))),
                     up=WORLD_UP,
                 )
-            yaw, pitch, dist = math.radians(30.0), math.radians(-30.0), 0.28
+            yaw, pitch, dist = math.radians(30.0), math.radians(-30.0), 1.05
             off = np.array(
                 (
                     dist * math.cos(pitch) * math.cos(yaw),
@@ -5295,7 +5299,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
             state = _state_task(
                 "QuadX-Waypoints",
                 ("Altitude", f"{p[2]:.2f} m"),
-                [("Waypoints", "4 inside the 5 m dome"), ("Body", "true 1:1 scale")],
+                [("Waypoints", "4 inside the 5 m dome"), ("Body", "0.39 m (5x cf2x)")],
                 [("green", "active waypoint"), ("grey", "ground shadow")],
                 "slow pan · throttle-driven props · PyFlyt close-up",
                 fi,
@@ -5321,7 +5325,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 lookat=tuple(mid_tr + np.array((0.0, 0.0, 2.2))),
                 up=WORLD_UP,
             )
-            yaw, pitch, dist = math.radians(122.0), math.radians(-25.0), 0.28
+            yaw, pitch, dist = math.radians(122.0), math.radians(-25.0), 1.05
             off = np.array(
                 (
                     dist * math.cos(pitch) * math.cos(yaw),
@@ -5330,14 +5334,14 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 )
             )
             ents["close_cam"].set_pose(
-                pos=tuple(p + off), lookat=tuple(p + np.array((0.0, 0.0, 0.02))),
+                pos=tuple(p + off), lookat=tuple(p + np.array((0.0, 0.0, 0.05))),
                 up=WORLD_UP
             )
             state = _state_task(
                 "QuadX-Track",
                 ("Altitude", f"{p[2]:.2f} m"),
                 [("Target", "VISIBLE" if f["visible"] else "LOST"),
-                 ("Body", "true 1:1 scale")],
+                 ("Body", "0.39 m (5x cf2x)")],
                 [("red", "ground target"), ("grey", "LOS occluder"),
                  ("white", "line of sight")],
                 "fixed global · true target · throttle-driven props",
@@ -5740,7 +5744,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 m.set_pos(tuple(p + (tgt - p) * (i + 1) / (len(ents["los"]) + 1)))
             mid_m = 0.55 * p + 0.45 * tgt
             rng_m = float(np.linalg.norm(tgt - p))
-            span_m = max(90.0, min(1400.0, rng_m * 1.15 + 45.0))
+            span_m = max(650.0, min(1800.0, rng_m * 1.15 + 360.0))
             cam.set_pose(
                 pos=tuple(mid_m + np.array((0.0, -span_m, 0.16 * span_m))),
                 lookat=tuple(mid_m),
@@ -5761,26 +5765,26 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 flame = ents["flame"]
                 n = flame["rings"]
                 parts = flame["parts"]
-                acc = 1.50 + np.cumsum(flame["steps"]) * flick
+                acc = 15.0 + np.cumsum(flame["steps"]) * flick
                 for idx, m in enumerate(flame["marks"]):
                     k = idx // parts
                     t = k / max(n - 1, 1)
                     ph = flame["phase"][idx]
                     ox, oy = flame["offs"][idx]
                     # turbulent swirl grows downstream of the nozzle
-                    wob = 0.01 + 0.04 * t ** 1.5
+                    wob = 0.08 + 0.40 * t ** 1.5
                     off = (
                         side * (ox + wob * math.sin(fi * 1.8 + ph * 3.0))
                         + up2 * (oy + wob * math.cos(fi * 1.4 + ph * 2.0))
                     )
                     dist = acc[k] + flame["dz"][idx] * 0.6 * math.sin(fi * 2.1 + ph * 2.0)
                     m.set_pos(tuple(p + back * dist + off))
-                ents["flame_nozzle"].set_pos(tuple(p + back * 1.44))
+                ents["flame_nozzle"].set_pos(tuple(p + back * 14.4))
                 _PLUME = (
-                    tuple(float(v) for v in (p + back * 1.46)),
+                    tuple(float(v) for v in (p + back * 14.6)),
                     tuple(float(v) for v in back),
                     float(np.sum(ents["flame"]["steps"])) * flick,
-                    0.14,
+                    1.4,
                     float(fi),
                 )
             else:
@@ -5791,8 +5795,8 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
             # inset: chaser-framed far out, sliding to the missile+target pair
             # as the engagement closes (same convention as docking)
             rng = float(np.linalg.norm(tgt - p))
-            off = float(np.clip(1.15 * rng + 16.0, 18.0, 95.0))
-            w = 0.5 * float(np.clip((160.0 - rng) / 140.0, 0.0, 1.0))
+            off = float(np.clip(1.15 * rng + 140.0, 180.0, 750.0))
+            w = 0.5 * float(np.clip((1000.0 - rng) / 850.0, 0.0, 1.0))
             look = p + (tgt - p) * w
             direction = np.array((0.55, -1.0, 0.52))
             direction /= np.linalg.norm(direction)
@@ -5806,7 +5810,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                 ("Altitude", f"{p[2] / 1000.0:.2f} km"),
                 _missile_rows(f["surfaces"]),
                 [("yellow", "missile"), ("red", "target aircraft")],
-                "fin actuation + plume · true 1:1 scale (missile 3.1 m · target 13.4 m)",
+                "fin actuation + plume · uniform 10x (1:5.5 true ratio)",
                 fi,
                 terminal if fi == n_frames - 1 else None,
             )
@@ -5851,6 +5855,12 @@ def main():
         type=int,
         default=0,
         help="render only N evenly spaced frames (time-lapse highlight; 0 = all)",
+    )
+    parser.add_argument(
+        "--stride",
+        type=int,
+        default=1,
+        help="uniform integer frame stride (e.g. 2 = every 2nd step; avoids judder)",
     )
     parser.add_argument(
         "--out", type=Path, default=None, help="mp4 path (default results/<task>/vis.mp4)"
@@ -5906,7 +5916,9 @@ def main():
         f["_t"] = i * float(dt)
     env.close()
 
-    if args.clip_frames and args.clip_frames < len(frames):
+    if args.stride and args.stride > 1:
+        frames = frames[:: args.stride]
+    elif args.clip_frames and args.clip_frames < len(frames):
         idx = np.linspace(0, len(frames) - 1, args.clip_frames).round().astype(int)
         frames = [frames[i] for i in idx]
 
