@@ -204,12 +204,24 @@ HIDDEN = np.array((0.0, 0.0, -1e5))  # park spot for unused trail markers
 # dashboard screenshot; a full-frame replay with floating glass reads as a
 # mission film while keeping every number legible.
 MAIN_RES = (1440, 810)
-CLOSE_RES = (392, 220)  # sleek 16:9 inset; leaves 75%+ of the frame to the hero 3D scene
+CLOSE_RES = (368, 207)  # sleek 16:9 frosted PiP frame aligned to 28 px margin grid
 CLOSE_HERO_RES = (960, 540)  # standalone close-up replay resolution
 FRAME_RES = MAIN_RES
-CARD_BG = (8, 13, 19)
+CARD_BG = (7, 12, 19)
 CARD_BORDER = (54, 82, 102)
 CARD_TRACK = (34, 48, 60)
+_CLOSE_LABELS = {
+    "quadx": "TRACKING CAM",
+    "quadx_track": "TRACKING CAM",
+    "fixedwing": "3/4 AIRFRAME CAM",
+    "quadplane": "3/4 VTOL CAM",
+    "rocket": "TELEPHOTO CAM",
+    "missile": "INTERCEPT CAM",
+    "satellite": "ATTITUDE CAM",
+    "transfer": "ORBITAL CAM",
+    "docking": "CHASER + STATION",
+    "rendezvous": "CHASER CAM",
+}
 TEXT_COLOR = (238, 244, 250)
 DIM_COLOR = (158, 176, 194)
 FAINT_COLOR = (104, 126, 147)
@@ -3386,8 +3398,73 @@ def _post_close(rgb, task):
     return out
 
 
+def _rounded_mask(size, radius):
+    """2x supersampled anti-aliased rounded-rectangle mask (zero jagged corners)."""
+    from PIL import Image, ImageDraw  # noqa: E402
+
+    w, h = int(size[0]), int(size[1])
+    big = Image.new("L", (w * 2, h * 2), 0)
+    ImageDraw.Draw(big).rounded_rectangle(
+        (0, 0, w * 2 - 1, h * 2 - 1), radius=int(radius * 2), fill=255
+    )
+    return big.resize((w, h), Image.LANCZOS)
+
+
+def _paste_glass(canvas_rgb, rect, radius=12, blur=16, tint_alpha=0.72, shadow=True):
+    """Apply real frosted glass (drop shadow + Gaussian blur + deep obsidian tint)
+    directly onto an RGB PIL canvas inside `rect = (x0, y0, x1, y1)`."""
+    from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
+
+    W, H = canvas_rgb.size
+    x0, y0, x1, y1 = (int(round(v)) for v in rect)
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(W, x1), min(H, y1)
+    pw, ph = x1 - x0, y1 - y0
+    if pw < 4 or ph < 4:
+        return
+    if shadow:
+        pad = 22
+        sh = Image.new("RGBA", (pw + pad * 2, ph + pad * 2), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle(
+            (pad, pad + 4, pad + pw, pad + ph + 4),
+            radius=radius + 2,
+            fill=(0, 0, 0, 108),
+        )
+        sh = sh.filter(ImageFilter.GaussianBlur(12))
+        canvas_rgb.paste(
+            Image.new("RGB", sh.size, (0, 0, 0)),
+            (x0 - pad, y0 - pad),
+            sh.split()[3],
+        )
+    mask = _rounded_mask((pw, ph), radius)
+    under = canvas_rgb.crop((x0, y0, x1, y1)).filter(ImageFilter.GaussianBlur(blur))
+    under = Image.blend(under, Image.new("RGB", (pw, ph), CARD_BG), float(tint_alpha))
+    canvas_rgb.paste(under, (x0, y0), mask)
+
+
+def _stroke_glass(d, rect, radius=12, accent=None, left_bar=False):
+    """Minimal 1 px frost border + subtle top glass specular sheen (no outer corner brackets)."""
+    x0, y0, x1, y1 = (int(round(v)) for v in rect)
+    d.rounded_rectangle(
+        (x0, y0, x1, y1), radius=radius, outline=(255, 255, 255, 42), width=1
+    )
+    # Soft top inner glass specular rim (Apple/visionOS glass catchlight)
+    if x1 - x0 > radius * 2 + 8:
+        d.line(
+            (x0 + radius, y0 + 1, x1 - radius, y0 + 1),
+            fill=(255, 255, 255, 62),
+            width=1,
+        )
+    if left_bar and accent is not None:
+        d.rounded_rectangle(
+            (x0 + 1, y0 + 14, x0 + 3, y1 - 14),
+            radius=1,
+            fill=_rgba(accent, 215),
+        )
+
+
 def _frame(main_rgb, close_rgb, state, label=None, depth=None):
-    """Cinematic full-bleed frame: graded render, glass HUD, close-up inset."""
+    """Cinematic full-bleed frame with unified frosted-glass 4-corner aerospace HUD."""
     if _CLOSEUP_ONLY and close_rgb is not None:
         from PIL import Image, ImageDraw  # noqa: E402
 
@@ -3398,17 +3475,13 @@ def _frame(main_rgb, close_rgb, state, label=None, depth=None):
         scale = _CLOSE_SCALE.get(key, "1x")
         text = f"CLOSE-UP · {title} · body {scale} (display scale)"
         d = ImageDraw.Draw(canvas, "RGBA")
-        f = _mono(14)
+        f = _mono(13)
         tw = d.textlength(text, font=f)
-        x, y = 22, canvas.height - 34
-        d.rounded_rectangle(
-            (x - 9, y - 7, x + tw + 9, y + 21),
-            radius=6,
-            fill=(4, 12, 20, 196),
-            outline=(90, 140, 180, 120),
-            width=1,
-        )
-        d.text((x, y), text, font=f, fill=(232, 240, 247, 255))
+        x, y = 24, canvas.height - 36
+        _paste_glass(canvas, (x - 10, y - 6, x + tw + 10, y + 20), radius=8, blur=12, tint_alpha=0.74, shadow=True)
+        d = ImageDraw.Draw(canvas, "RGBA")
+        _stroke_glass(d, (x - 10, y - 6, x + tw + 10, y + 20), radius=8)
+        d.text((x, y), text, font=f, fill=(236, 244, 252, 250))
         return np.asarray(canvas)
     if close_rgb is not None:
         close_rgb = _post_close(close_rgb, state.get("task_key", ""))
@@ -3422,139 +3495,132 @@ def _frame(main_rgb, close_rgb, state, label=None, depth=None):
     canvas = Image.fromarray(rgb).convert("RGB")
     W, H = canvas.size
 
-    # subtle top/bottom cinematic falloff keeps overlaid type readable
+    # Subtle top/bottom cinematic scrim keeps top bar and glass edges balanced
     shade = Image.new("L", (1, H))
     sd = ImageDraw.Draw(shade)
     for y in range(H):
-        top = max(0.0, 1.0 - y / 170.0) ** 2 * 0.26
-        bot = max(0.0, (y - (H - 190)) / 190.0) ** 2 * 0.36
+        top = max(0.0, 1.0 - y / 110.0) ** 2 * 0.24
+        bot = max(0.0, (y - (H - 150)) / 150.0) ** 2 * 0.28
         sd.point((0, y), fill=int(min(1.0, top + bot) * 255))
     shade = shade.resize((W, H))
-    canvas = Image.composite(Image.new("RGB", (W, H), (2, 5, 8)), canvas, shade)
+    canvas = Image.composite(Image.new("RGB", (W, H), (2, 5, 9)), canvas, shade)
 
-    mg = 36
-    # ---------------- close-up inset (bottom right) ----------------
+    mg = 28
+    # ---------------- Corner 4: Bottom-Right Frosted PiP Close-Up ----------------
     if close_rgb is not None:
         iw, ih = CLOSE_RES
         ix, iy = W - mg - iw, H - mg - ih
-        close = Image.fromarray(close_rgb).resize(CLOSE_RES, Image.LANCZOS)
-        mask = Image.new("L", CLOSE_RES, 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, iw - 1, ih - 1), radius=9, fill=255)
-        shadow = Image.new("RGBA", (iw + 40, ih + 40), (0, 0, 0, 0))
-        ImageDraw.Draw(shadow).rounded_rectangle(
-            (18, 22, iw + 18, ih + 26), radius=12, fill=(0, 0, 0, 150)
+        # Floating soft shadow under PiP frame
+        pad = 22
+        sh = Image.new("RGBA", (iw + pad * 2, ih + pad * 2), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle(
+            (pad, pad + 5, pad + iw, pad + ih + 5), radius=14, fill=(0, 0, 0, 128)
         )
-        shadow = shadow.filter(ImageFilter.GaussianBlur(14))
-        canvas.paste(Image.new("RGB", (iw + 40, ih + 40), (0, 0, 0)), (ix - 20, iy - 14),
-                     shadow.split()[3])
-        canvas.paste(close, (ix, iy), mask)
+        sh = sh.filter(ImageFilter.GaussianBlur(14))
+        canvas.paste(Image.new("RGB", sh.size, (0, 0, 0)), (ix - pad, iy - pad), sh.split()[3])
+        close = Image.fromarray(close_rgb).resize(CLOSE_RES, Image.LANCZOS)
+        canvas.paste(close, (ix, iy), _rounded_mask(CLOSE_RES, 12))
+
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         od = ImageDraw.Draw(ov)
-        od.rounded_rectangle((ix, iy, ix + iw, iy + ih), radius=9,
-                             outline=_rgba(accent, 80), width=1)
-        # corner ticks
-        L = 16
-        for cx, cy, dx, dy in (
-            (ix - 7, iy - 7, 1, 1), (ix + iw + 7, iy - 7, -1, 1),
-            (ix - 7, iy + ih + 7, 1, -1), (ix + iw + 7, iy + ih + 7, -1, -1),
-        ):
-            od.line((cx, cy, cx + dx * L, cy), fill=_rgba(accent, 150), width=1)
-            od.line((cx, cy, cx, cy + dy * L), fill=_rgba(accent, 150), width=1)
-        tag = (label or "CLOSE-UP").upper()
+        _stroke_glass(od, (ix, iy, ix + iw, iy + ih), radius=12)
+        # Sleek human-readable frosted camera pill (top-left inside PiP, no code names!)
+        tag = _CLOSE_LABELS.get(task) or (label or "CLOSE-UP").upper()
         tf = _mono(9)
         tw = od.textlength(tag, font=tf)
-        od.rounded_rectangle((ix + 12, iy + 12, ix + 24 + tw, iy + 34), radius=4,
-                             fill=(4, 9, 13, 200), outline=_rgba(accent, 60))
-        od.text((ix + 18, iy + 18), tag, font=tf, fill=_rgba(accent, 235))
+        bx0, by0, bx1, by1 = ix + 10, iy + 10, ix + 30 + tw, iy + 30
+        od.rounded_rectangle(
+            (bx0, by0, bx1, by1), radius=6,
+            fill=(7, 12, 19, 188), outline=(255, 255, 255, 38), width=1,
+        )
+        od.ellipse((bx0 + 7, by0 + 7, bx0 + 13, by0 + 13), fill=_rgba(accent, 240))
+        od.text((bx0 + 18, by0 + 5), tag, font=tf, fill=(236, 244, 252, 242))
         canvas = Image.alpha_composite(canvas.convert("RGBA"), ov).convert("RGB")
 
-    # ---------------- HUD glass panel (compact SpaceX lower-third) ----------------
-    pw, ph = 468, 240
+    # ---------------- Corner 3: Bottom-Left Sleek Frosted Telemetry Card ----------------
+    pw, ph = 420, 188
     px, py = mg, H - mg - ph
-    panel_mask = Image.new("L", (pw, ph), 0)
-    ImageDraw.Draw(panel_mask).rounded_rectangle((0, 0, pw - 1, ph - 1), radius=10, fill=255)
-    under = canvas.crop((px, py, px + pw, py + ph)).filter(ImageFilter.GaussianBlur(14))
-    under = Image.blend(under, Image.new("RGB", (pw, ph), CARD_BG), 0.72)
-    canvas.paste(under, (px, py), panel_mask)
+    _paste_glass(canvas, (px, py, px + pw, py + ph), radius=12, blur=18, tint_alpha=0.76, shadow=True)
 
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
-    d.rounded_rectangle((px, py, px + pw, py + ph), radius=10,
-                        outline=_rgba(accent, 72), width=1)
-    d.rectangle((px + 1, py + 12, px + 3, py + ph - 12), fill=_rgba(accent, 220))
+    _stroke_glass(d, (px, py, px + pw, py + ph), radius=12, accent=accent, left_bar=True)
 
-    x0, x1 = px + 20, px + pw - 20
+    x0, x1 = px + 18, px + pw - 18
     code, cat = TASK_META.get(task, ("--", "", accent, True))[:2]
-    d.text((x0, py + 14), code, font=_mono(10), fill=_rgba(accent, 240))
-    d.text((x0 + 50, py + 15), cat, font=_mono(8, bold=False), fill=FAINT_COLOR)
+    short_cat = cat.split("/")[-1].strip() if "/" in cat else cat
+    d.text((x0, py + 12), code, font=_mono(10), fill=_rgba(accent, 245))
+    cw = d.textlength(code, font=_mono(10))
+    d.text((x0 + cw + 9, py + 13), f"·  {short_cat}", font=_mono(8, bold=False), fill=DIM_COLOR)
 
-    # live / terminal state pill
+    # Compact status pill (right-aligned top row)
     result = state.get("result")
     pill = result or "REPLAY"
-    pcol = {"SUCCESS": (42, 160, 98), "FAILURE": (180, 62, 66)}.get(pill, (36, 98, 126))
-    pfont = _mono(9)
+    pcol = {"SUCCESS": (38, 158, 96), "FAILURE": (186, 58, 66)}.get(pill, (28, 86, 118))
+    pfont = _mono(8)
     ptw = d.textlength(pill, font=pfont)
-    d.rounded_rectangle((x1 - ptw - 32, py + 11, x1, py + 31), radius=10,
-                        fill=_rgba(pcol, 230))
-    d.ellipse((x1 - ptw - 24, py + 18, x1 - ptw - 18, py + 24), fill=(240, 255, 250, 235))
-    d.text((x1 - ptw - 14, py + 16), pill, font=pfont, fill=(244, 250, 252, 248))
+    px_pill = x1 - ptw - 24
+    d.rounded_rectangle(
+        (px_pill, py + 10, x1, py + 26), radius=8,
+        fill=_rgba(pcol, 215), outline=(255, 255, 255, 36), width=1,
+    )
+    d.ellipse((px_pill + 7, py + 15, px_pill + 12, py + 20), fill=(242, 255, 250, 240))
+    d.text((px_pill + 16, py + 13), pill, font=pfont, fill=(246, 251, 255, 250))
 
-    d.text((x0, py + 34), _fit(d, state["task"], _font(23), x1 - x0 - 8),
-           font=_font(23), fill=TEXT_COLOR)
+    d.text((x0, py + 29), _fit(d, state["task"], _font(20), x1 - x0 - 6),
+           font=_font(20), fill=TEXT_COLOR)
 
-    # hero metric, unit in a smaller face
-    d.text((x0, py + 68), state["hero"][0].upper(), font=_mono(8, bold=False),
-           fill=FAINT_COLOR)
+    # Hero metric (left) + live sparkline (right)
+    d.text((x0, py + 58), state["hero"][0].upper(), font=_mono(8, bold=False), fill=FAINT_COLOR)
     value, unit = _split_unit(state["hero"][1])
-    vf = _font(36)
-    d.text((x0, py + 79), _fit(d, value, vf, 210), font=vf, fill=TEXT_COLOR)
+    vf = _font(32)
+    vtxt = _fit(d, value, vf, 185)
+    d.text((x0, py + 69), vtxt, font=vf, fill=TEXT_COLOR)
     if unit:
-        vw = d.textlength(_fit(d, value, vf, 210), font=vf)
-        d.text((x0 + vw + 6, py + 97), unit, font=_mono(12), fill=_rgba(accent, 235))
+        vw = d.textlength(vtxt, font=vf)
+        d.text((x0 + vw + 5, py + 84), unit, font=_mono(12), fill=_rgba(accent, 240))
 
     spark = state.get("spark")
     if spark:
-        _sparkline(d, (x0 + 236, py + 84, x1, py + 128), spark[0], accent, spark[1],
+        _sparkline(d, (x0 + 208, py + 72, x1, py + 110), spark[0], accent, spark[1],
                    idx=state.get("spark_idx"))
 
-    d.line((x0, py + 138, x1, py + 138), fill=(255, 255, 255, 24), width=1)
+    # Hairline divider + up to 3 crisp compact telemetry rows
+    d.line((x0, py + 118, x1, py + 118), fill=(255, 255, 255, 22), width=1)
     row_lab, row_val = _font(10, bold=False), _mono(10)
-    yy = py + 147
+    yy = py + 124
     for row in list(state.get("rows", ()))[:3]:
         lab, val = row[0], row[1]
         vcol = row[2] if len(row) > 2 else TEXT_COLOR
         d.text((x0, yy), lab, font=row_lab, fill=DIM_COLOR)
         val = _fit(d, val, row_val, (x1 - x0) * 0.58)
-        d.text((x1 - d.textlength(val, font=row_val), yy), val,
-               font=row_val, fill=vcol)
-        yy += 18
+        d.text((x1 - d.textlength(val, font=row_val), yy), val, font=row_val, fill=vcol)
+        yy += 16
 
+    # Sleek integrated bottom timeline (no duplicate clock text!)
     frac = float(state.get("progress") or 0.0)
-    _timeline(d, (x0 + 2, py + ph - 18, x1 - 2, py + ph - 6), frac,
-              state.get("marks"), accent)
-    d.text((x0, py + ph - 34), "EPISODE", font=_mono(7, bold=False), fill=FAINT_COLOR)
-    d.text((x0 + 58, py + ph - 35), state.get("clock", ""),
-           font=_mono(9, bold=False), fill=DIM_COLOR)
+    _timeline(d, (x0, py + ph - 14, x1, py + ph - 5), frac, state.get("marks"), accent)
 
-    # ---------------- brand + telemetry header ----------------
-    d.text((mg, 28), "AEROSPACERL", font=_mono(10), fill=(238, 244, 250, 230))
-    d.text((mg + 92, 28), "//  GENESIS PBR", font=_mono(10, bold=False), fill=_rgba(accent, 215))
-    d.line((mg, 46, mg + 216, 46), fill=(255, 255, 255, 34), width=1)
-    d.text((mg, 52), "MISSION REPLAY", font=_mono(8, bold=False), fill=DIM_COLOR)
+    # ---------------- Ultra-clean single-row top header ----------------
+    d.text((mg, 24), "AEROSPACERL", font=_mono(10), fill=(240, 246, 252, 238), anchor="lm")
+    bw = d.textlength("AEROSPACERL", font=_mono(10))
+    d.line((mg + bw + 10, 18, mg + bw + 10, 30), fill=(255, 255, 255, 55), width=1)
+    d.text((mg + bw + 20, 24), "MISSION REPLAY", font=_mono(9, bold=False),
+           fill=(210, 224, 238, 190), anchor="lm")
 
     clock = state.get("clock", "")
     phase = state.get("phase", "")
-    d.text((W - mg, 28), clock, font=_mono(10), fill=(238, 244, 250, 230), anchor="ra")
+    d.text((W - mg, 24), clock, font=_mono(10), fill=(240, 246, 252, 238), anchor="rm")
     if phase:
-        d.text((W - mg, 44), phase, font=_mono(8, bold=False), fill=_rgba(accent, 220), anchor="ra")
-    d.text((W - mg, 60), f"{_RENDER_FPS} FPS  ·  GENESIS PBR", font=_mono(7, bold=False),
-           fill=FAINT_COLOR, anchor="ra")
+        cw_t = d.textlength(clock, font=_mono(10))
+        d.text((W - mg - cw_t - 10, 24), f"{phase}  ·", font=_mono(9, bold=False),
+               fill=_rgba(accent, 228), anchor="rm")
 
-    canvas = Image.alpha_composite(canvas.convert("RGBA"), ov)
+    canvas_rgba = Image.alpha_composite(canvas.convert("RGBA"), ov)
     gcs = state.get("gcs")
-    if gcs is not None:  # mission-planner layer rides on the composed frame
-        canvas = _gcs_overlay(canvas, task, gcs)
-    return np.asarray(canvas.convert("RGB"))
+    if gcs is not None:  # mission-planner frosted cards ride on the composed frame
+        canvas_rgba = _gcs_overlay(canvas_rgba, task, gcs)
+    return np.asarray(canvas_rgba.convert("RGB"))
 
 
 # ---------------- GCS overlay (pure-PIL mission-planner layer) --------------
@@ -3647,108 +3713,116 @@ def _dash_circle(d, center, r, fill, width=1, n=60, duty=0.55):
               end=i * seg + seg * duty, fill=fill, width=width)
 
 
-def _adi_geometry(hero):
-    """Dial centre / radius in MAIN_RES pixels (satellite flies a hero ADI)."""
-    s = MAIN_RES[1] / 810.0
-    r = int((92 if hero else 72) * s)
-    cx = int((150 if hero else 128) * MAIN_RES[0] / 1440.0)
-    cy = int((200 if hero else 168) * s)
-    return cx, cy, r
+def _adi_card_rect(hero):
+    """Unified Top-Left ADI + Heading frosted card geometry aligned to mg=28."""
+    sx, sy = MAIN_RES[0] / 1440.0, MAIN_RES[1] / 810.0
+    x0, y0 = int(28 * sx), int(58 * sy)
+    w = int((196 if hero else 168) * sx)
+    h = int((230 if hero else 204) * sy)
+    return (x0, y0, x0 + w, y0 + h)
 
 
-def _draw_adi(d, ov, accent, roll, pitch, hero):
-    """Attitude director indicator: sky/ground ball, pitch ladder, roll scale.
-
-    The sky half and the ladder live on one layer rotated by the bank angle,
-    the way a mechanical AI's ball moves under the fixed aircraft symbol.
-    """
+def _draw_adi_heading_card(canvas_rgb, d, ov, accent, roll, pitch, yaw, hero):
+    """Unified frosted-glass Top-Left card: circular ADI + integrated bottom compass strip."""
     from PIL import Image, ImageDraw
 
-    cx, cy, r = _adi_geometry(hero)
+    rect = _adi_card_rect(hero)
+    x0, y0, x1, y1 = rect
     s = MAIN_RES[1] / 810.0
-    _chip(d, (cx - r - 14, cy - r - 24, cx + r + 14, cy + r + 12), accent, "ADI")
+    _paste_glass(canvas_rgb, rect, radius=12, blur=16, tint_alpha=0.72, shadow=True)
+    _stroke_glass(d, rect, radius=12)
+
+    # Crisp card header: ATTITUDE (left) + live pitch angle (right)
+    f8 = _mono(max(8, int(8.5 * s)), bold=False)
+    d.text((x0 + 12, y0 + 9), "ADI", font=f8, fill=DIM_COLOR)
+    pdeg = math.degrees(pitch)
+    d.text((x1 - 12, y0 + 9), f"P {pdeg:+.0f}°", font=f8, fill=_rgba(accent, 230), anchor="ra")
+
+    # Centered circular artificial horizon (2x supersampled mask for silky smooth rim)
+    r = int((64 if hero else 54) * s)
+    cx = (x0 + x1) // 2
+    cy = y0 + int(27 * s) + r
     dia = 2 * r
-    k = r / 50.0  # px per degree of pitch: the ladder spans +/-40 deg
-    pitch_px = float(np.clip(math.degrees(pitch) * k, -r, r))
+    k = r / 45.0
+    pitch_px = float(np.clip(pdeg * k, -r, r))
     ball = Image.new("RGBA", (dia, dia), (0, 0, 0, 0))
     bd = ImageDraw.Draw(ball)
-    bd.rectangle((-dia, -dia, 2 * dia, r + pitch_px), fill=_rgba(accent, 66))
-    f7 = _mono(max(7, int(8 * s)), bold=False)
-    for deg in range(-40, 41, 10):
+    bd.rectangle((-dia, -dia, 2 * dia, r + pitch_px), fill=(46, 98, 128, 165))
+    bd.line((-dia, r + pitch_px, 2 * dia, r + pitch_px), fill=(238, 246, 255, 195), width=1)
+    f7 = _mono(max(7, int(7.5 * s)), bold=False)
+    for deg in (-30, -20, -10, 10, 20, 30):
         v = r - deg * k
-        half = 30 if deg == 0 else 22 if deg % 20 == 0 else 13
-        bd.line((r - half, v, r - 5, v), fill=(238, 244, 250, 165), width=1)
-        bd.line((r + 5, v, r + half, v), fill=(238, 244, 250, 165), width=1)
-        if deg in (-40, -20, 20, 40):
+        half = 18 if deg % 20 == 0 else 11
+        bd.line((r - half, v, r - 4, v), fill=(238, 244, 250, 175), width=1)
+        bd.line((r + 4, v, r + half, v), fill=(238, 244, 250, 175), width=1)
+        if deg in (-20, 20):
             t = str(abs(deg))
-            bd.text((r - half - 4, v), t, font=f7, fill=(238, 244, 250, 150), anchor="rm")
-            bd.text((r + half + 4, v), t, font=f7, fill=(238, 244, 250, 150), anchor="lm")
+            bd.text((r - half - 3, v), t, font=f7, fill=(238, 244, 250, 160), anchor="rm")
+            bd.text((r + half + 3, v), t, font=f7, fill=(238, 244, 250, 160), anchor="lm")
     ball = ball.rotate(math.degrees(roll), resample=Image.BILINEAR, center=(r, r))
     dial = Image.new("RGBA", (dia, dia), (0, 0, 0, 0))
-    ImageDraw.Draw(dial).ellipse((0, 0, dia - 1, dia - 1), fill=(30, 22, 14, 210))
+    ImageDraw.Draw(dial).ellipse((0, 0, dia - 1, dia - 1), fill=(44, 30, 19, 220))
     dial = Image.alpha_composite(dial, ball)
-    circ = Image.new("L", (dia, dia), 0)
-    ImageDraw.Draw(circ).ellipse((0, 0, dia - 1, dia - 1), fill=255)
+    circ2 = Image.new("L", (dia * 2, dia * 2), 0)
+    ImageDraw.Draw(circ2).ellipse((0, 0, dia * 2 - 1, dia * 2 - 1), fill=255)
+    circ = circ2.resize((dia, dia), Image.LANCZOS)
     ov.paste(dial, (cx - r, cy - r), circ)
-    # fixed roll scale along the top arc, bank pointer riding on it
-    for adeg in (-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60):
+
+    # Top roll arc & amber bank pointer
+    for adeg in (-60, -45, -30, -15, 0, 15, 30, 45, 60):
         a = math.radians(adeg)
-        r0 = r - (11 if adeg % 30 == 0 else 7)
+        r0 = r - (9 if adeg % 30 == 0 else 5)
         d.line((cx + r0 * math.sin(a), cy - r0 * math.cos(a),
-                cx + (r - 3) * math.sin(a), cy - (r - 3) * math.cos(a)),
-               fill=(238, 244, 250, 140), width=1)
+                cx + (r - 2) * math.sin(a), cy - (r - 2) * math.cos(a)),
+               fill=(238, 244, 250, 155), width=1)
     a = float(roll)
     d.polygon(
-        [(cx + (r - 2) * math.sin(a), cy - (r - 2) * math.cos(a)),
-         (cx + (r - 13) * math.sin(a - 0.055), cy - (r - 13) * math.cos(a - 0.055)),
-         (cx + (r - 13) * math.sin(a + 0.055), cy - (r - 13) * math.cos(a + 0.055))],
-        fill=_rgba(AMBER_COLOR, 235),
+        [(cx + (r - 1) * math.sin(a), cy - (r - 1) * math.cos(a)),
+         (cx + (r - 10) * math.sin(a - 0.065), cy - (r - 10) * math.cos(a - 0.065)),
+         (cx + (r - 10) * math.sin(a + 0.065), cy - (r - 10) * math.cos(a + 0.065))],
+        fill=_rgba(AMBER_COLOR, 240),
     )
-    # fixed aircraft symbol
+    # Fixed amber aircraft reference bars
     wspan = int(r * 0.42)
-    d.line((cx - wspan, cy, cx - 9, cy), fill=_rgba(AMBER_COLOR, 245), width=2)
-    d.line((cx + 9, cy, cx + wspan, cy), fill=_rgba(AMBER_COLOR, 245), width=2)
-    d.line((cx - wspan, cy, cx - wspan, cy + 5), fill=_rgba(AMBER_COLOR, 245), width=2)
-    d.line((cx + wspan, cy, cx + wspan, cy + 5), fill=_rgba(AMBER_COLOR, 245), width=2)
-    d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), outline=_rgba(AMBER_COLOR, 245), width=2)
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=_rgba(accent, 90), width=1)
+    d.line((cx - wspan, cy, cx - 7, cy), fill=_rgba(AMBER_COLOR, 250), width=2)
+    d.line((cx + 7, cy, cx + wspan, cy), fill=_rgba(AMBER_COLOR, 250), width=2)
+    d.line((cx - wspan, cy, cx - wspan, cy + 4), fill=_rgba(AMBER_COLOR, 250), width=2)
+    d.line((cx + wspan, cy, cx + wspan, cy + 4), fill=_rgba(AMBER_COLOR, 250), width=2)
+    d.ellipse((cx - 2.5, cy - 2.5, cx + 2.5, cy + 2.5), outline=_rgba(AMBER_COLOR, 250), width=2)
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 255, 255, 58), width=1)
 
-
-def _draw_heading(d, accent, yaw, hero):
-    """Ribbon compass under the ADI: 15 deg ticks, cardinal letters, caret."""
-    cx, cy, r = _adi_geometry(hero)
-    s = MAIN_RES[1] / 810.0
-    w = int((266 if hero else 240) * MAIN_RES[0] / 1440.0)
-    x0 = cx - (r + 14)  # left edge aligned with the ADI chip
-    x1 = x0 + w
-    y0 = cy + r + 18
-    y1 = y0 + int(34 * s)
-    _chip(d, (x0, y0, x1, y1), accent, None)
-    hdg = (90.0 - math.degrees(yaw)) % 360.0  # world yaw (from +x) -> compass
+    # Integrated seamless bottom compass strip inside the same card
+    hy0 = y1 - int(40 * s)
+    d.line((x0 + 12, hy0, x1 - 12, hy0), fill=(255, 255, 255, 24), width=1)
+    hdg = (90.0 - math.degrees(yaw)) % 360.0
     cxx = (x0 + x1) / 2.0
-    px_deg = (x1 - x0 - 20) / 120.0  # +/-60 deg of tape
-    f7 = _mono(max(7, int(8 * s)), bold=False)
+    px_deg = (x1 - x0 - 28) / 110.0
     for h in range(0, 360, 15):
         off = ((h - hdg + 540.0) % 360.0) - 180.0
-        if abs(off) > 60.0:
+        if abs(off) > 52.0:
             continue
         x = cxx + off * px_deg
         if h % 90 == 0:
-            d.text((x, y1 - 20), "NESW"[h // 90], font=f7,
-                   fill=_rgba(accent, 230), anchor="mm")
-            d.line((x, y1 - 12, x, y1 - 6), fill=(238, 244, 250, 170), width=1)
+            d.text((x, y1 - int(17 * s)), "NESW"[h // 90], font=f7,
+                   fill=_rgba(accent, 235), anchor="mm")
+            d.line((x, y1 - int(9 * s), x, y1 - int(5 * s)), fill=(238, 244, 250, 180), width=1)
         elif h % 45 == 0:
-            d.line((x, y1 - 10, x, y1 - 6), fill=(238, 244, 250, 130), width=1)
+            d.line((x, y1 - int(9 * s), x, y1 - int(5 * s)), fill=(238, 244, 250, 130), width=1)
         else:
-            d.line((x, y1 - 8, x, y1 - 6), fill=(238, 244, 250, 90), width=1)
-    d.polygon([(cxx - 5, y0 + 14), (cxx + 5, y0 + 14), (cxx, y0 + 20)],
-              fill=_rgba(AMBER_COLOR, 240))
-    txt = f"{hdg:03.0f}"
+            d.line((x, y1 - int(7 * s), x, y1 - int(5 * s)), fill=(238, 244, 250, 85), width=1)
+    # Centered crisp digital heading readout pill + caret
+    txt = f"{hdg:03.0f}°"
     f9 = _mono(max(8, int(9 * s)))
     tw = d.textlength(txt, font=f9)
-    d.rounded_rectangle((cxx - tw / 2 - 5, y0 + 1, cxx + tw / 2 + 5, y0 + 13),
-                        radius=3, fill=(10, 16, 22, 200), outline=_rgba(accent, 80))
-    d.text((cxx, y0 + 7), txt, font=f9, fill=TEXT_COLOR, anchor="mm")
+    d.rounded_rectangle(
+        (cxx - tw / 2 - 6, hy0 + 4, cxx + tw / 2 + 6, hy0 + 18),
+        radius=4, fill=(7, 12, 19, 230), outline=(255, 255, 255, 48), width=1,
+    )
+    d.text((cxx, hy0 + 11), txt, font=f9, fill=TEXT_COLOR, anchor="mm")
+    d.polygon(
+        [(cxx - 3.5, hy0 + 20), (cxx + 3.5, hy0 + 20), (cxx, hy0 + 24)],
+        fill=_rgba(AMBER_COLOR, 245),
+    )
 
 
 def _stage(task, telem, frames, extras, fi):
@@ -3787,32 +3861,32 @@ def _stage(task, telem, frames, extras, fi):
 
 
 def _draw_stages(d, task, accent, telem, frames, extras, fi):
-    """Connected pill strip, top-center: done / current / pending styling."""
+    """Sleek centered stage pill strip on top header bar."""
     W = MAIN_RES[0]
     s = MAIN_RES[1] / 810.0
     labels, cur = _stage(task, telem, frames, extras, fi)
-    f8 = _mono(max(7, int(8 * s)))
-    pad, hh, gap = 10.0 * s, 18.0 * s, 15.0 * s
+    f8 = _mono(max(8, int(8.5 * s)))
+    pad, hh, gap = 11.0 * s, 20.0 * s, 14.0 * s
     widths = [d.textlength(lb, font=f8) + 2 * pad for lb in labels]
     x = (W - (sum(widths) + gap * (len(labels) - 1))) / 2.0
-    y = 20.0 * s
+    y = 14.0 * s
     for i, (lb, wd) in enumerate(zip(labels, widths)):
         if i:
-            d.line((x - gap, y + hh / 2, x, y + hh / 2), fill=_rgba(accent, 70), width=1)
+            d.line((x - gap, y + hh / 2, x, y + hh / 2), fill=(255, 255, 255, 48), width=1)
         box = (x, y, x + wd, y + hh)
         if i < cur:  # done
-            d.rounded_rectangle(box, radius=hh / 2, fill=(10, 16, 22, 120),
-                                outline=_rgba(accent, 110), width=1)
-            col = _rgba(accent, 205)
-        elif i == cur:  # current: solid accent + soft glow, dark text
-            d.rounded_rectangle((x - 3, y - 3, x + wd + 3, y + hh + 3),
-                                radius=hh / 2 + 3, fill=_rgba(accent, 30))
-            d.rounded_rectangle(box, radius=hh / 2, fill=_rgba(accent, 232))
-            col = (10, 16, 22, 255)
+            d.rounded_rectangle(box, radius=hh / 2, fill=(7, 12, 19, 175),
+                                outline=_rgba(accent, 115), width=1)
+            col = _rgba(accent, 220)
+        elif i == cur:  # current: crisp luminous pill
+            d.rounded_rectangle((x - 2, y - 2, x + wd + 2, y + hh + 2),
+                                radius=hh / 2 + 2, fill=_rgba(accent, 34))
+            d.rounded_rectangle(box, radius=hh / 2, fill=_rgba(accent, 238))
+            col = (7, 12, 19, 255)
         else:  # pending
-            d.rounded_rectangle(box, radius=hh / 2, fill=(10, 16, 22, 60),
-                                outline=_rgba(FAINT_COLOR, 55), width=1)
-            col = _rgba(FAINT_COLOR, 160)
+            d.rounded_rectangle(box, radius=hh / 2, fill=(7, 12, 19, 130),
+                                outline=(255, 255, 255, 36), width=1)
+            col = (188, 204, 220, 175)
         d.text((x + pad, y + hh / 2), lb, font=f8, fill=col, anchor="lm")
         x += wd + gap
 
@@ -3838,13 +3912,16 @@ def _dock_rows(f):
     ]
 
 
-def _att_sphere(d, ov, accent, frames, fi):
-    """STK-style attitude sphere for the CMG task: compact top-right widget."""
+def _att_sphere(canvas_rgb, d, ov, accent, frames, fi):
+    """STK-style attitude sphere for the CMG task: compact frosted top-right card."""
     sx, sy = MAIN_RES[0] / 1440.0, MAIN_RES[1] / 810.0
-    x0, y0, x1, y1 = int(1048 * sx), int(84 * sy), int(1404 * sx), int(356 * sy)
-    _chip(d, (x0, y0, x1, y1), accent, "ATTITUDE SPHERE")
-    cx, cy = (x0 + x1) / 2.0, y0 + 130 * sy
-    R = 86 * sy
+    x0, y0, x1, y1 = int(1136 * sx), int(58 * sy), int(1412 * sx), int(288 * sy)
+    _paste_glass(canvas_rgb, (x0, y0, x1, y1), radius=12, blur=16, tint_alpha=0.72, shadow=True)
+    _stroke_glass(d, (x0, y0, x1, y1), radius=12)
+    f8 = _mono(max(8, int(8.5 * sy)), bold=False)
+    d.text((x0 + 13, y0 + 9), "ATTITUDE SPHERE", font=f8, fill=DIM_COLOR)
+    cx, cy = (x0 + x1) / 2.0, y0 + 108 * sy
+    R = 72 * sy
     f = frames[fi]
     q = np.asarray(f["quat"], float)
     qt = np.asarray(f["target_quat"], float)
@@ -3922,11 +3999,11 @@ def _att_sphere(d, ov, accent, frames, fi):
                       outline=_rgba(ACCENT_COLOR, 230))
             d.text((tip[0] + 6, tip[1] - 6), "w", font=f8, fill=_rgba(ACCENT_COLOR, 230))
     err = math.degrees(_quat_angle(q, qt))
-    d.text((x0 + 13, y1 - 42), f"ERR {err:5.1f} deg", font=f8, fill=_rgba(accent, 220))
-    d.text((x1 - 13, y1 - 42), f"|w| {rate_deg:4.1f} deg/s", font=f8,
+    d.text((x0 + 13, y1 - 34), f"ERR {err:5.1f}°", font=f8, fill=_rgba(accent, 230))
+    d.text((x1 - 13, y1 - 34), f"|ω| {rate_deg:4.1f}°/s", font=f8,
            fill=DIM_COLOR, anchor="ra")
-    d.text((x0 + 13, y1 - 24), "yellow target · RGB body · cyan rate",
-           font=_mono(max(6, int(7 * sy)), bold=False), fill=FAINT_COLOR)
+    d.text((x0 + 13, y1 - 18), "gold target · RGB body · cyan rate",
+           font=_mono(max(7, int(7.5 * sy)), bold=False), fill=FAINT_COLOR)
 
 
 def _plan_context(task, frames, extras):
@@ -3982,15 +4059,16 @@ def _plan_context(task, frames, extras):
     return ctx
 
 
-def _draw_plan(d, ov, task, accent, ctx, frames, fi, yaw):
-    """North-up 2D plan view: sleek compact top-right tactical map."""
+def _draw_plan(canvas_rgb, d, ov, task, accent, ctx, frames, fi, yaw):
+    """North-up 2D tactical plan view: sleek compact frosted top-right card (276x204)."""
     sx, sy = MAIN_RES[0] / 1440.0, MAIN_RES[1] / 810.0
-    px0, py0, px1, py1 = int(1048 * sx), int(84 * sy), int(1404 * sx), int(336 * sy)
-    _chip(d, (px0, py0, px1, py1), accent, None)
-    f8 = _mono(max(7, int(8 * sy)), bold=False)
-    d.text((px0 + 13, py0 + 9), "PLAN VIEW", font=f8, fill=FAINT_COLOR)
-    mx0, my0 = px0 + int(16 * sx), py0 + int(30 * sy)
-    mx1, my1 = px1 - int(16 * sx), py1 - int(46 * sy)
+    px0, py0, px1, py1 = int(1136 * sx), int(58 * sy), int(1412 * sx), int(262 * sy)
+    _paste_glass(canvas_rgb, (px0, py0, px1, py1), radius=12, blur=16, tint_alpha=0.72, shadow=True)
+    _stroke_glass(d, (px0, py0, px1, py1), radius=12)
+    f8 = _mono(max(8, int(8.5 * sy)), bold=False)
+    d.text((px0 + 13, py0 + 9), "PLAN", font=f8, fill=DIM_COLOR)
+    mx0, my0 = px0 + int(14 * sx), py0 + int(28 * sy)
+    mx1, my1 = px1 - int(14 * sx), py1 - int(32 * sy)
     mcxx, mcyy = (mx0 + mx1) / 2.0, (my0 + my1) / 2.0
     scale = min(mx1 - mx0, my1 - my0) / 2.0 / ctx["half"]
     c = ctx["center"]
@@ -4001,10 +4079,11 @@ def _draw_plan(d, ov, task, accent, ctx, frames, fi, yaw):
         return (mcxx + (pt[0] - c[0]) * scale, mcyy - (pt[1] - c[1]) * scale)
 
     if task in ("docking", "rendezvous"):
-        hdr = f"AT {cur[0]:+.1f}  RAD {cur[1]:+.1f} M"
+        hdr = f"AT {cur[0]:+.1f}  RAD {cur[1]:+.1f} m"
     else:
-        hdr = f"E {cur[0]:+.1f}  N {cur[1]:+.1f} {'KM' if ctx['units'] == 'km' else 'M'}"
-    d.text((px1 - 13, py0 + 9), hdr, font=f8, fill=_rgba(accent, 215), anchor="ra")
+        hdr = f"E {cur[0]:+.1f}  N {cur[1]:+.1f} {'km' if ctx['units'] == 'km' else 'm'}"
+    d.text((px1 - 13, py0 + 9), hdr, font=f8, fill=_rgba(accent, 230), anchor="ra")
+    d.line((px0 + 12, py0 + 25, px1 - 12, py0 + 25), fill=(255, 255, 255, 20), width=1)
     # faint grid at 1/2/5 x 10^n steps
     raw = 2.0 * ctx["half"] / 6.0
     p10 = 10.0 ** math.floor(math.log10(max(raw, 1e-12)))
@@ -4126,10 +4205,10 @@ def _draw_plan(d, ov, task, accent, ctx, frames, fi, yaw):
     raw_len = (mx1 - mx0) * 0.30 / scale
     p10 = 10.0 ** math.floor(math.log10(max(raw_len, 1e-12)))
     L = max((m * p10 for m in (1.0, 2.0, 5.0) if m * p10 <= raw_len), default=p10)
-    bx, by = mx0 + 2, py1 - int(24 * sy)
-    d.line((bx, by, bx + L * scale, by), fill=(238, 244, 250, 190), width=2)
-    d.line((bx, by - 3, bx, by + 3), fill=(238, 244, 250, 190), width=1)
-    d.line((bx + L * scale, by - 3, bx + L * scale, by + 3), fill=(238, 244, 250, 190), width=1)
+    bx, by = mx0 + 2, py1 - int(16 * sy)
+    d.line((bx, by, bx + L * scale, by), fill=(238, 244, 250, 200), width=2)
+    d.line((bx, by - 3, bx, by + 3), fill=(238, 244, 250, 200), width=1)
+    d.line((bx + L * scale, by - 3, bx + L * scale, by + 3), fill=(238, 244, 250, 200), width=1)
     if ctx["units"] == "km":
         lab = f"{L:g} km"
     else:
@@ -4140,19 +4219,14 @@ def _draw_plan(d, ov, task, accent, ctx, frames, fi, yaw):
 
 
 def _draw_plan_zoom(d, ov, accent, ctx, frames, fi, panel):
-    """Chaser-centred zoom sub-inset, bottom-left of the CWH plan panel.
-
-    Window = max(20 m, 3.5x the current chaser-station span), recentred on the
-    chaser every frame; the outer map keeps its fixed episode extent. Drawing
-    into a private image gives hard clipping at the inset border for free.
-    """
+    """Chaser-centred zoom sub-inset, bottom-left of the CWH plan panel."""
     from PIL import Image, ImageDraw
 
     s = MAIN_RES[1] / 810.0
     px0, _, py1 = panel
-    zw, zh = int(116 * s), int(86 * s)
-    zx0 = px0 + int(14 * s)
-    zy0 = py1 - int(42 * s) - zh  # bottom flush with the compact map window
+    zw, zh = int(94 * s), int(70 * s)
+    zx0 = px0 + int(12 * s)
+    zy0 = py1 - int(32 * s) - zh
     path = ctx["path"]
     cur = path[fi]
     rng = float(np.linalg.norm(cur))  # station sits at the plan origin
@@ -4278,8 +4352,11 @@ def _tag(d, sx, sy, color, label, dim):
     ly = max(40.0, sy - b - 13)
     d.line((edge, sy - b, lx + (0 if lx > sx else tw + 6), ly + 10),
            fill=_rgba(color, 120), width=1)
-    d.rectangle((lx - 2, ly, lx + tw + 6, ly + 12), fill=(10, 16, 22, 160))
-    d.text((lx + 2, ly + 2), label, font=f8, fill=col)
+    d.rounded_rectangle(
+        (lx - 4, ly - 1, lx + tw + 6, ly + 13), radius=4,
+        fill=(7, 12, 19, 190), outline=(255, 255, 255, 36), width=1,
+    )
+    d.text((lx + 1, ly + 1), label, font=f8, fill=col)
 
 
 def _draw_target_tags(d, task, accent, frames, fi):
@@ -4325,11 +4402,12 @@ def _draw_target_tags(d, task, accent, frames, fi):
 
 
 def _gcs_overlay(canvas, task, gcs):
-    """Mission-planner layer: conditional ADI + heading tape, stage strip,
-    compact plan view and 3D target tags."""
+    """Mission-planner layer: unified frosted-glass ADI+heading, stage strip,
+    compact frosted plan view / attitude sphere, and 3D target tags."""
     from PIL import Image, ImageDraw
 
     W, H = canvas.size
+    canvas_rgb = canvas.convert("RGB")
     accent = TASK_META.get(task, ("", "", ACCENT_COLOR, True))[2]
     frames, fi = gcs["frames"], gcs["fi"]
     roll, pitch, yaw = _attitude(task, frames, fi)
@@ -4339,15 +4417,14 @@ def _gcs_overlay(canvas, task, gcs):
     # Hide ADI on translational-only orbital tasks (quat=None) so no frozen dial
     # clutters the upper-left corner.
     if frames[fi].get("quat") is not None:
-        _draw_adi(d, ov, accent, roll, pitch, hero)
-        _draw_heading(d, accent, yaw, hero)
+        _draw_adi_heading_card(canvas_rgb, d, ov, accent, roll, pitch, yaw, hero)
     _draw_stages(d, task, accent, gcs["telem"], frames, gcs["extras"], fi)
     if task == "satellite":
-        _att_sphere(d, ov, accent, frames, fi)
+        _att_sphere(canvas_rgb, d, ov, accent, frames, fi)
     if gcs["plan"] is not None:
-        _draw_plan(d, ov, task, accent, gcs["plan"], frames, fi, yaw)
+        _draw_plan(canvas_rgb, d, ov, task, accent, gcs["plan"], frames, fi, yaw)
     _draw_target_tags(d, task, accent, frames, fi)
-    return Image.alpha_composite(canvas, ov)
+    return Image.alpha_composite(canvas_rgb.convert("RGBA"), ov)
 
 
 
