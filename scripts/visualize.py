@@ -159,6 +159,7 @@ from scripts.pbr_assets import get_pbr_maps, prepare_pbr_mesh  # noqa: E402
 from scripts.atmo_scenes import (  # noqa: E402
     build_alpine_airfield,
     build_asds_droneship,
+    build_cloud_deck,
     build_engine_bells,
     build_fighter_target_hq,
     build_fixedwing_hq,
@@ -168,6 +169,7 @@ from scripts.atmo_scenes import (  # noqa: E402
     build_quadplane_hq,
     build_quadrotor_hq,
     build_rocket_hq,
+    build_sunset_ocean,
     build_ugv_target_hq,
     build_urban_plaza,
     m_scimitar_prop,
@@ -290,14 +292,9 @@ BACKDROPS = {
     "docking": ("docking.jpg", 0.62, 0.50),
     "rendezvous": ("rendezvous.jpg", 0.52, 0.50),
 }
-# Ground cover: (theme, patch wavelength [m], exclusion radius [m]).
-# fixedwing & quadplane use real 3D sculpted alpine mountain terrain meshes instead!
-GROUND_DETAIL = {
-    "quadx": ("studio", 2.0, 0.0),
-    "quadx_track": ("concrete", 4.0, 0.0),
-    "rocket": ("sea", 42.0, 0.0),
-    "missile": ("cloudsea", 720.0, 0.0),
-}
+# All atmospheric tasks now render real 3D UV-mapped Genesis ground/ocean/terrain/
+# cloud-deck meshes directly (zero screen-space depth-reconstruction jitter!).
+GROUND_DETAIL = {}
 # Per-task physical lighting rigs matching each bespoke 3D scene:
 _LIGHT_PROFILES = {
     "quadx": dict(
@@ -1126,13 +1123,18 @@ def _prop_groups(radius, blade, tip, pitch=20.0, tip_width=0.022, tip_thick=0.00
     }
 
 
+_ROTOR_DISCS = []  # per-frame spinning rotor blur discs: (center, axis, radius, cmd, phase, tip_rgb)
+
+
 def _add_motion(ents, rig, pos, scale, kind, index=0, base=(1, 0, 0, 0),
-                axis=(0, 0, 1), limit=0.0, sign=1.0, phase=0.0):
+                axis=(0, 0, 1), limit=0.0, sign=1.0, phase=0.0,
+                radius=0.0, tip_rgb=(0.65, 0.85, 0.98)):
     """Register an independently hinged rig in the parent body's local frame."""
     ents.setdefault("motion", []).append(
         dict(rig=rig, pos=np.asarray(pos, float), scale=float(scale), kind=kind,
              index=int(index), base=np.asarray(base, float), axis=np.asarray(axis, float),
-             limit=float(limit), sign=float(sign), phase=float(phase))
+             limit=float(limit), sign=float(sign), phase=float(phase),
+             radius=float(radius), tip_rgb=tuple(float(v) for v in tip_rgb))
     )
 
 
@@ -1146,6 +1148,8 @@ def _hinge_mesh(mesh, hinge, base=(1, 0, 0, 0), rot=None):
 
 def _update_motion(ents, f, phases):
     """Pose moving parts from recorded actuator states, never new dynamics."""
+    global _ROTOR_DISCS
+    _ROTOR_DISCS = []
     q = f.get("quat")
     if q is None:
         return
@@ -1155,18 +1159,26 @@ def _update_motion(ents, f, phases):
     surfaces = np.asarray(f.get("surfaces", np.zeros(8)), float)
     for i, part in enumerate(ents.get("motion", [])):
         kind = part["kind"]
+        world_pos = origin + _quat_rot(q, part["pos"] * part["scale"])
         if kind == "prop":
-            # Sweep a fixed angle per RENDERED frame (not per simulated second):
-            # the highlight cut resamples whole episodes, so a physical-time rate
-            # would advance ~2 rad between composite frames and alias into noise.
-            # Keep the per-frame sweep under ~80 deg: with no motion-blur disc
-            # (the rasteriser draws transparency as dark smoked glass) a bigger
-            # step makes a two-blade prop strobe backwards.
             command = abs(float(throttle[min(part["index"], len(throttle) - 1)]))
-            step = 0.0 if command < 0.02 else 0.55 + 0.85 * min(command, 1.0)
+            # Brisk per-frame angular advance paired with physical motion-blur disc
+            step = 0.0 if command < 0.02 else 0.92 + 1.25 * min(command, 1.0)
             phases[i] += part["sign"] * step
             angle = phases[i] + part["phase"]
             local_q = _quat_mul_np(part["base"], _axis_quat(part["axis"], angle))
+            if part.get("radius", 0.0) > 0.0 and command > 0.05:
+                world_q = _quat_mul_np(q, part["base"])
+                spin_ax = _quat_rot(world_q, part["axis"])
+                spin_ax = spin_ax / max(float(np.linalg.norm(spin_ax)), 1e-9)
+                _ROTOR_DISCS.append((
+                    world_pos,
+                    spin_ax,
+                    part["radius"] * part["scale"],
+                    min(command, 1.0),
+                    float(angle),
+                    part.get("tip_rgb", (0.65, 0.85, 0.98)),
+                ))
         elif kind == "tvc":
             angles = np.asarray(f.get("aux", np.zeros(9)), float)[-2:] * math.radians(5.0)
             local_q = _quat_mul_np(
@@ -1176,7 +1188,7 @@ def _update_motion(ents, f, phases):
             command = float(surfaces[min(part["index"], len(surfaces) - 1)])
             angle = part["sign"] * command * part["limit"]
             local_q = _quat_mul_np(part["base"], _axis_quat(part["axis"], angle))
-        part["rig"].set_pos(tuple(origin + _quat_rot(q, part["pos"] * part["scale"])))
+        part["rig"].set_pos(tuple(world_pos))
         part["rig"].set_quat(tuple(_quat_mul_np(q, local_q)))
 
 
@@ -1272,17 +1284,20 @@ def _add_quadrotor_motion(scene, ents, scale):
     positions = ((1, -1), (1, 1), (-1, -1), (-1, 1))
     spins = (-1, -1, 1, 1)  # TensorPlant quadx motor order
     for i, ((sx, sy), spin) in enumerate(zip(positions, spins)):
-        blade_m, tip_m, hub_m = m_scimitar_prop(0.0255, blades=3, pitch=16.0, width=0.17, thick=0.0011)
+        r_prop = 0.0285
+        blade_m, tip_m, hub_m = m_scimitar_prop(r_prop, blades=3, pitch=18.0, width=0.145, thick=0.0010)
         blade_mat = "carbon" if sx > 0 else "dark"
         tip_mat = "ledb" if sx > 0 else "orange"
+        tip_rgb = (0.30, 0.82, 1.00) if sx > 0 else (0.98, 0.56, 0.16)
         rig = _model(
             scene, f"cf_prop_hq{i}",
             {blade_mat: [blade_m], tip_mat: [tip_m], "metal": [hub_m]},
             scale=scale,
         )
         _add_motion(
-            ents, rig, (sx * 0.030, sy * 0.030, 0.0205), scale,
+            ents, rig, (sx * 0.0315, sy * 0.0315, 0.0132), scale,
             "prop", index=i, sign=spin, phase=0.63 * i,
+            radius=r_prop, tip_rgb=tip_rgb,
         )
 
 
@@ -1384,7 +1399,8 @@ def _add_fixedwing_motion(scene, ents, scale):
         {"carbon": [b_m], "orange": [t_m], "metal": [h_m]},
         scale=scale,
     )
-    _add_motion(ents, prop, (0.768, 0.0, 0.004), scale, "prop", base=prop_base)
+    _add_motion(ents, prop, (0.768, 0.0, 0.004), scale, "prop", base=prop_base,
+                radius=0.175, tip_rgb=(0.98, 0.56, 0.16))
     # Flush NACA airfoil outboard aileron bays (hinge line x = -0.100, dihedral = 3.09 deg)
     for s in (-1.0, 1.0):
         base = _axis_quat((1, 0, 0), math.radians(3.09 * s))
@@ -1533,7 +1549,7 @@ def _add_quadplane_motion(scene, ents, scale):
             scale=scale,
         )
         _add_motion(ents, rig, (x, y, 0.210), scale, "prop", index=i,
-                    sign=spin, phase=0.63 * i)
+                    sign=spin, phase=0.63 * i, radius=0.160, tip_rgb=(0.86, 0.90, 0.96))
     prop_base = _axis_quat((0, 1, 0), math.pi / 2.0)
     bp, tp, hp = m_scimitar_prop(0.165, blades=3, pitch=18.0, width=0.14, thick=0.003)
     prop = _model(
@@ -1541,7 +1557,8 @@ def _add_quadplane_motion(scene, ents, scale):
         {"carbon": [bp], "orange": [tp], "metal": [hp]},
         scale=scale,
     )
-    _add_motion(ents, prop, (-0.700, 0.0, 0.016), scale, "prop", index=4, base=prop_base)
+    _add_motion(ents, prop, (-0.700, 0.0, 0.016), scale, "prop", index=4, base=prop_base,
+                radius=0.165, tip_rgb=(0.98, 0.56, 0.16))
     # Flush NACA airfoil outboard aileron bays (hinge line x = -0.430, dihedral = 2.17 deg)
     for s in (-1.0, 1.0):
         base = _axis_quat((1, 0, 0), math.radians(2.17 * s))
@@ -2300,9 +2317,8 @@ def _backdrop(task, h, w, hy):
     band = max(8, int(round(hy * h / 2.0)) * 2) if outdoor else h
     key = (name, h, w)
     cached = _BACKDROP_CACHE.get(key)
-    # the panning cameras drift the horizon by a few pixels; keep the previous
-    # resize within a 16 px tolerance so a slow pan never re-crops per frame
-    if cached is not None and abs(cached[0] - band) <= 16:
+    # the panning cameras drift the horizon smoothly; tight 2 px tolerance avoids visible plate snapping
+    if cached is not None and abs(cached[0] - band) <= 2:
         return cached[1]
     path = BACKDROP_DIR / name
     if not path.exists():
@@ -2764,6 +2780,134 @@ def _trail_overlay(a, depth, cam):
     return np.clip(a, 0.0, 1.0)
 
 
+def _rotor_blur_overlay(a, depth, cam, rotors):
+    """Perspective-accurate, Z-buffer-occluded spinning motion-blur rotor discs.
+
+    Intersects exact camera rays against each active propeller's 3D rotor plane
+    to render realistic photographic high-RPM blade motion blur, overhead sun-glint
+    sheen, and swept tip-rings that wrap seamlessly around the lofted 3D blades
+    and respect body/canopy/wing occlusion.
+    """
+    if cam is None or not rotors:
+        return a
+    cpos, look, up, fov, _ = cam
+    h, w = a.shape[:2]
+    cpos = np.asarray(cpos, dtype=np.float64)
+    fwd = np.asarray(look, dtype=np.float64) - cpos
+    fwd /= max(float(np.linalg.norm(fwd)), 1e-9)
+    right = np.cross(fwd, np.asarray(up, dtype=np.float64))
+    right /= max(float(np.linalg.norm(right)), 1e-9)
+    up2 = np.cross(right, fwd)
+    tv = math.tan(math.radians(fov) * 0.5)
+    th = tv * w / h
+    fpx = (h * 0.5) / tv
+
+    depth_2d = None
+    if depth is not None:
+        depth_2d = np.asarray(depth, dtype=np.float32)
+        if depth_2d.ndim == 3:
+            depth_2d = depth_2d[..., 0]
+
+    for center, axis, radius, cmd, phase, tip_rgb in rotors:
+        if cmd < 0.05 or radius <= 1e-6:
+            continue
+        center = np.asarray(center, dtype=np.float64)
+        axis = np.asarray(axis, dtype=np.float64)
+        axis = axis / max(float(np.linalg.norm(axis)), 1e-9)
+        # Orthonormal in-plane basis (u_ax, v_ax)
+        ref = np.array((0.0, 0.0, 1.0)) if abs(axis[2]) < 0.9 else np.array((1.0, 0.0, 0.0))
+        u_ax = np.cross(axis, ref)
+        u_ax /= max(float(np.linalg.norm(u_ax)), 1e-9)
+        v_ax = np.cross(axis, u_ax)
+
+        # Project 12 rim points to find tight screen-space bounding box
+        xs_rim, ys_rim = [], []
+        for k in range(12):
+            ang = 2.0 * math.pi * k / 12.0
+            pt = center + radius * 1.06 * (math.cos(ang) * u_ax + math.sin(ang) * v_ax)
+            rel = pt - cpos
+            z = float(np.dot(rel, fwd))
+            if z <= 0.05:
+                continue
+            xs_rim.append(w * 0.5 + fpx * float(np.dot(rel, right)) / z)
+            ys_rim.append(h * 0.5 - fpx * float(np.dot(rel, up2)) / z)
+        if len(xs_rim) < 4:
+            continue
+        x0 = max(0, int(math.floor(min(xs_rim))) - 2)
+        x1 = min(w, int(math.ceil(max(xs_rim))) + 2)
+        y0 = max(0, int(math.floor(min(ys_rim))) - 2)
+        y1 = min(h, int(math.ceil(max(ys_rim))) + 2)
+        if x1 <= x0 + 2 or y1 <= y0 + 2:
+            continue
+
+        # Exact per-pixel camera rays inside bounding box
+        xs = (np.arange(x0, x1, dtype=np.float32) + 0.5) / w * 2.0 - 1.0
+        ys = 1.0 - (np.arange(y0, y1, dtype=np.float32) + 0.5) / h * 2.0
+        rays = (
+            fwd.astype(np.float32)[None, None, :]
+            + right.astype(np.float32)[None, None, :] * (xs * th)[None, :, None]
+            + up2.astype(np.float32)[None, None, :] * (ys * tv)[:, None, None]
+        )
+        rays /= np.maximum(np.linalg.norm(rays, axis=-1, keepdims=True), 1e-6)
+
+        ax32 = axis.astype(np.float32)
+        denom = np.sum(rays * ax32[None, None, :], axis=-1)
+        valid_ray = np.abs(denom) > 0.035
+        if not valid_ray.any():
+            continue
+        num = float(np.dot(center - cpos, axis))
+        t_hit = np.where(valid_ray, num / np.where(valid_ray, denom, 1.0), -1.0)
+        in_front = valid_ray & (t_hit > 0.05)
+        if not in_front.any():
+            continue
+
+        hit = cpos.astype(np.float32)[None, None, :] + rays * t_hit[..., None]
+        rel_p = hit - center.astype(np.float32)[None, None, :]
+        lu = np.sum(rel_p * u_ax.astype(np.float32)[None, None, :], axis=-1)
+        lv = np.sum(rel_p * v_ax.astype(np.float32)[None, None, :], axis=-1)
+        rn = np.sqrt(lu * lu + lv * lv) / float(radius)
+
+        mask = in_front & (rn > 0.14) & (rn < 1.02)
+        if not mask.any():
+            continue
+
+        # Depth-buffer occlusion check (convert optical-axis depth to ray distance)
+        if depth_2d is not None:
+            d_sub = depth_2d[y0:y1, x0:x1]
+            ray_fwd = np.clip(np.sum(rays * fwd.astype(np.float32)[None, None, :], axis=-1), 0.15, 1.0)
+            scene_ray_d = d_sub / ray_fwd
+            # Small generous tolerance (+0.12*radius) so disc merges cleanly with thin blade mesh
+            mask &= (~np.isfinite(scene_ray_d)) | (t_hit <= scene_ray_d + radius * 0.14)
+        if not mask.any():
+            continue
+
+        ang = np.arctan2(lv, lu)
+        # Smooth radial envelope: fades cleanly at hub spinner and outer blade edge
+        r_env = _smoothstep(0.14, 0.28, rn) * (1.0 - _smoothstep(0.94, 1.02, rn))
+        # Rapidly rotating 3-blade motion-blur radial streaks (authentic shutter blur)
+        streak = (0.5 + 0.5 * np.cos(3.0 * (ang - float(phase)))) ** 1.8
+        streak2 = (0.5 + 0.5 * np.cos(6.0 * (ang - float(phase) * 1.15) + 0.7)) ** 2.0
+        # Soft carbon translucent disc opacity (stronger with higher throttle)
+        spin_w = float(np.clip((cmd - 0.05) / 0.65, 0.15, 1.0))
+        disc_alpha = (0.13 + 0.17 * streak + 0.07 * streak2) * r_env * spin_w * mask
+
+        # Realistic overhead sky/sun specular glint bowtie across the spinning disc
+        glint = (np.abs(np.cos(ang - 0.65)) ** 5.0) * (0.28 + 0.72 * rn) * r_env * spin_w * mask
+        # Delicate swept color blade-tip ring at r = 0.91..0.99 R
+        tip_ring = np.exp(-(((rn - 0.945) / 0.045) ** 2)) * (0.45 + 0.55 * streak) * spin_w * mask
+
+        sub = a[y0:y1, x0:x1]
+        disc_col = np.array((0.06, 0.07, 0.09), np.float32)[None, None, :]
+        glint_col = np.array((0.76, 0.84, 0.92), np.float32)[None, None, :]
+        tip_col = np.asarray(tip_rgb, dtype=np.float32)[None, None, :]
+
+        out_sub = sub * (1.0 - disc_alpha[..., None]) + disc_col * disc_alpha[..., None]
+        out_sub = out_sub + glint_col * (glint * 0.18)[..., None]
+        out_sub = out_sub * (1.0 - tip_ring[..., None] * 0.42) + tip_col * (tip_ring[..., None] * 0.52)
+        a[y0:y1, x0:x1] = np.clip(out_sub, 0.0, 1.0)
+    return a
+
+
 def _post(rgb, depth, task):
     """Depth-aware sky, atmosphere, bloom, vignette and film grade.
 
@@ -2884,14 +3028,6 @@ def _post(rgb, depth, task):
     alpha = np.asarray(m, np.float32)[..., None] / 255.0
     a = a * (1.0 - alpha) + sky * alpha
 
-    # faint warm seam right above the horizon (kept very subtle; the fog
-    # gradient carries the atmospheric falloff)
-    if outdoor and sky_mask.any():
-        below_ground = np.roll(~sky_mask, -10, axis=0)
-        limb = sky_mask & below_ground
-        if limb.any():
-            a[limb] += np.array((0.035, 0.022, 0.012), np.float32)
-
     # scene-matched screen-space PBR key / Earthshine-rim / specular accent
     lp = _light_profile(task)
     normal = _LAST_NORMAL
@@ -2913,7 +3049,7 @@ def _post(rgb, depth, task):
         rays = cache.get("rays")
         cam_tag = (
             None if _LAST_CAM is None else
-            tuple(np.round(_LAST_CAM[0], 0)) + tuple(np.round(_LAST_CAM[1], 0))
+            tuple(np.round(_LAST_CAM[0], 4)) + tuple(np.round(_LAST_CAM[1], 4))
         )
         if rays is None or cache.get("rays_cam") != cam_tag:
             rays = None
@@ -2950,28 +3086,31 @@ def _post(rgb, depth, task):
     a = _ground_texture(a, d, sky_mask, task, cache)
 
     if not sky_mask.all() and depth is not None:
-        ground = cache.get("ground_mask")
-        if ground is None or ground.shape[:2] != a.shape[:2]:
-            ground = ~sky_mask
-        ref = float(np.percentile(d[ground], 95)) if ground.any() else 1.0
-        ref = max(ref, 1e-6)
+        valid_mask = ~sky_mask
         if outdoor:
-            fog = 1.0 - np.exp(-((d / (ref * 0.72)) ** 1.65))
-            cap = 0.96 if cache.get("plate") else 0.85
-            if task == "quadx":
-                cap = 0.42  # keep indoor studio crisp
-            elif task == "missile":
-                cap = 0.88  # dissolve distant 4 km cloud deck smoothly into storm horizon
-            elif task in ("fixedwing", "quadplane"):
-                # Subtle aerial perspective haze so 3D textured alpine peaks stay crisp & vibrant
-                fog = 1.0 - np.exp(-((d / 1550.0) ** 1.6))
-                cap = 0.52
-                ground = ~sky_mask
-            fog = np.clip(fog, 0.0, 0.96) * cap * ground
-            a = a * (1.0 - fog)[..., None] + cache["bg"] * fog[..., None]
+            if task == "missile":
+                # Smoothstep reaches exact 1.000 well before the 22 km 3D cloud-deck
+                # edge (including the sky_mask anti-alias border) -> ZERO outline!
+                fog = _smoothstep(5800.0, 14800.0, d)
+                a = a * (1.0 - fog)[..., None] + sky * fog[..., None]
+            else:
+                # Fixed physical aerial-perspective fog distances per scene (never
+                # per-frame depth percentiles, which made fog breathe/jitter during pans!).
+                fog_spec = {
+                    "quadx": (42.0, 1.8, 0.10),
+                    "quadx_track": (125.0, 1.80, 0.98),
+                    "fixedwing": (1550.0, 1.60, 0.52),
+                    "quadplane": (1550.0, 1.60, 0.52),
+                    "rocket": (2200.0, 1.65, 0.98),
+                }.get(task, (1200.0, 1.65, 0.85))
+                f_dist, f_pow, f_cap = fog_spec
+                fog = 1.0 - np.exp(-((d / f_dist) ** f_pow))
+                fog = np.clip(fog, 0.0, 0.99) * f_cap * valid_mask
+                a = a * (1.0 - fog)[..., None] + cache["bg"] * fog[..., None]
         else:
+            ref = max(float(np.percentile(d[valid_mask], 95)) if valid_mask.any() else 1.0, 1e-6)
             haze = 1.0 - np.exp(-((d / (ref * 1.2)) ** 1.5))
-            haze = np.clip(haze, 0.0, 0.5) * 0.08 * ground
+            haze = np.clip(haze, 0.0, 0.5) * 0.08 * valid_mask
             a = a * (1.0 - haze)[..., None] + cache["bg"] * haze[..., None]
 
     if not outdoor:
@@ -2980,8 +3119,9 @@ def _post(rgb, depth, task):
     if task == "transfer":
         a = _apply_earth(a, depth, cache)
 
-    # depth-tested glowing 3D ribbon trails (replaces beaded sphere trails)
+    # depth-tested glowing 3D ribbon trails & perspective motion-blur rotor discs
     a = _trail_overlay(a, depth, _LAST_CAM)
+    a = _rotor_blur_overlay(a, depth, _LAST_CAM, _ROTOR_DISCS)
 
     # ACES Filmic cinematic tone mapping (preserves highlights & shadow richness)
     x = a * 1.14
@@ -4330,8 +4470,8 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
             res=close_res, fov=_hfov_match(62, close_res), far=5000
         )
     elif task == "rocket":
-        # Sunset ocean + SpaceX Autonomous Spaceport Drone Ship (ASDS) + Block 5 booster
-        _ground(scene, 6000.0, color=SEA_GROUND)
+        # Real 3D UV-mapped sunset ocean + SpaceX ASDS drone ship + Block 5 booster (zero jitter!)
+        build_sunset_ocean(scene, gs)
         build_asds_droneship(scene, gs, _model)
         ents["ladder"] = []
         ents["body"] = _model(scene, "falcon9_hq", build_rocket_hq(), scale=16.0)
@@ -4531,9 +4671,9 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
             )
         ents["scalebar_mid"] = tuple(0.5 * (bar_a + bar_b))
     elif task == "missile":
-        # High-altitude (4 km) above-the-clouds engagement: AIM-120D interceptor +
-        # sculpted twin-tail stealth fighter target (zero red-bead LOS rod!)
-        _ground(scene, 100000.0, color=(0.50, 0.56, 0.64, 1.0))
+        # High-altitude (4 km) above-the-clouds engagement: real 3D billowy cumulus
+        # cloud-deck mesh at z=1150..1950 m + AIM-120D interceptor + stealth fighter target
+        build_cloud_deck(scene, gs)
         ents["body"] = _model(scene, "amraam_hq", build_missile_hq(), scale=200.0)
         _add_missile_motion(scene, ents, 200.0)
         ents["me"] = None
@@ -4559,10 +4699,10 @@ def build_scene(task, extras, first, close_res=CLOSE_RES):
             pos=tuple(mid0 + np.array((0.0, -2300.0, 380.0))),
             lookat=tuple(mid0),
             fov=_hfov_match(46, MAIN_RES),
-            far=20000,
+            far=28000,
         )
         ents["close_cam"] = scene.add_camera(
-            res=close_res, fov=_hfov_match(44, close_res), far=20000
+            res=close_res, fov=_hfov_match(44, close_res), far=28000
         )
     else:  # docking / rendezvous
         # Target station: realistic pressurised core + docking node + solar
@@ -4855,9 +4995,10 @@ def _save_poster(poster_path, rgb_frames, frac=0.62):
 
 
 def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None):
-    global _CLOSEUP_ONLY, _PLUME, _CONTACT_SHADOW, _RENDER_FPS
+    global _CLOSEUP_ONLY, _PLUME, _CONTACT_SHADOW, _RENDER_FPS, _ROTOR_DISCS
     _CLOSEUP_ONLY = closeup
     _RENDER_FPS = int(fps)
+    _ROTOR_DISCS = []
     if task in ("docking", "rendezvous"):
         # The env records no target attitude: success is simply |p| < pos_goal
         # around the station centre, so the chaser can arrive from any side (and

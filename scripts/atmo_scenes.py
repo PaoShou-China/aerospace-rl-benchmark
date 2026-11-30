@@ -211,24 +211,97 @@ def m_vfin_airfoil(stations, thickness: float = 0.10) -> trimesh.Trimesh:
     return mesh
 
 
-def m_scimitar_prop(radius: float, blades: int = 3, pitch: float = 18.0, width: float = 0.16, thick: float = 0.0014):
-    """Sleek 3-blade swept scimitar propeller + metallic spinner hub."""
+def _loft_prop_blade(radius: float, pitch_deg: float, width_ratio: float, thick_ratio: float,
+                     s_stations: list[float]) -> trimesh.Trimesh:
+    """Continuously lofted 3D twisted scimitar airfoil propeller blade along +X.
+
+    Produces an organic DJI / Skydio / T-Motor low-noise curved blade with
+    smooth root-to-tip chord flare, aerodynamic washout twist, curved scimitar
+    sweep, and tapered airfoil cross-section (zero stair-step boxes!).
+    """
+    prof = _airfoil_coords(n_pts=8, thickness=1.0, camber=0.025)
+    # Center profile around quarter-chord (u=0.30) so pitch twists about aero center
+    u_c = prof[:, 0] - 0.30
+    w_c = prof[:, 1]
+    m = len(prof)
+    rings = []
+    w_max = radius * width_ratio
+
+    for s in s_stations:
+        r = radius * s
+        # Smooth organic chord envelope: narrow oval root shank -> wide mid-blade -> rounded tip
+        if s < 0.24:
+            t_in = (s - 0.12) / 0.12
+            t_in = max(0.0, min(1.0, t_in))
+            c_env = 0.30 + 0.56 * (t_in * t_in * (3.0 - 2.0 * t_in))
+        else:
+            t_out = (s - 0.24) / 0.76
+            c_env = (0.86 + 0.24 * math.sin(math.pi * min(t_out * 1.15, 1.0))) * (
+                max(0.06, 1.0 - max(0.0, (t_out - 0.48) / 0.52) ** 2.2)
+            )
+        chord = max(radius * 0.022, w_max * c_env)
+        # Tapered airfoil thickness: thicker structural shank -> razor-thin aero tip
+        th_local = chord * (0.15 * (1.0 - s) + 0.045 * s)
+        th_local = max(th_local, thick_ratio * 0.55)
+        # Aerodynamic washout twist (steeper near hub, flatter at high-speed tip)
+        twist = math.radians(pitch_deg * (1.42 - 0.80 * s))
+        ct, st = math.cos(twist), math.sin(twist)
+        # Graceful scimitar sweep curving smoothly aft toward the tip
+        sweep_y = radius * (0.042 * math.sin(math.pi * s) - 0.088 * (s ** 2.1))
+        # Local blade cross-section: chord along Y, thickness along Z, twisted about X
+        ly = -u_c * chord
+        lz = w_c * th_local
+        ry = ly * ct - lz * st + sweep_y
+        rz = ly * st + lz * ct
+        xs = np.full(m, r, dtype=np.float64)
+        rings.append(np.stack((xs, ry, rz), axis=-1))
+
+    verts = np.vstack(rings)
+    faces = []
+    ns = len(s_stations)
+    for k in range(ns - 1):
+        b0, b1 = k * m, (k + 1) * m
+        for i in range(m):
+            j = (i + 1) % m
+            faces.append((b0 + i, b0 + j, b1 + j))
+            faces.append((b0 + i, b1 + j, b1 + i))
+    # Cap inner root & outer tip
+    c0, c1 = len(verts), len(verts) + 1
+    verts = np.vstack((verts, [rings[0].mean(0), rings[-1].mean(0)]))
+    for i in range(m):
+        j = (i + 1) % m
+        faces.append((c0, j, i))
+        faces.append((c1, (ns - 1) * m + i, (ns - 1) * m + j))
+    mesh = trimesh.Trimesh(vertices=verts, faces=np.asarray(faces), process=True)
+    mesh.fix_normals()
+    return mesh
+
+
+def m_scimitar_prop(radius: float, blades: int = 3, pitch: float = 18.0, width: float = 0.145, thick: float = 0.0012):
+    """Continuously lofted 3-blade twisted airfoil scimitar propeller + machined bullet spinner."""
     blade_parts = []
     tip_parts = []
-    hub_r = max(radius * 0.14, 0.003)
+    s_main = [0.12, 0.18, 0.26, 0.38, 0.52, 0.66, 0.78, 0.89]
+    s_tip = [0.89, 0.94, 0.98, 1.00]
+    base_main = _loft_prop_blade(radius, pitch, width, thick, s_main)
+    base_tip = _loft_prop_blade(radius, pitch, width, thick, s_tip)
     for b in range(blades):
-        ang = 360.0 * b / blades
-        # Tapered swept blade segments
-        for k, (f0, f1, w_mul) in enumerate(((0.15, 0.45, 0.85), (0.45, 0.78, 1.0), (0.78, 0.94, 0.72))):
-            r0, r1 = radius * f0, radius * f1
-            rm = 0.5 * (r0 + r1)
-            seg = _box((r1 - r0, radius * width * w_mul, thick), (rm, -0.04 * rm * (k > 0), 0.0), _rot((1, 0, 0), pitch))
-            seg.apply_transform(_rot((0, 0, 1), ang))
-            blade_parts.append(seg)
-        tip = _box((radius * 0.08, radius * width * 0.55, thick * 1.05), (radius * 0.96, -0.04 * radius, 0.0), _rot((1, 0, 0), pitch))
-        tip.apply_transform(_rot((0, 0, 1), ang))
-        tip_parts.append(tip)
-    hub = _loft_z([(-thick * 1.4, hub_r), (0.0, hub_r * 1.02), (thick * 3.4, hub_r * 0.25)], n=16)
+        rot = _rot((0, 0, 1), 360.0 * b / blades)
+        bm = base_main.copy()
+        bm.apply_transform(rot)
+        blade_parts.append(bm)
+        tm = base_tip.copy()
+        tm.apply_transform(rot)
+        tip_parts.append(tm)
+    hub_r = max(radius * 0.145, 0.0032)
+    hub_h = max(radius * 0.12, thick * 2.8)
+    hub = _loft_z([
+        (-hub_h * 0.35, hub_r * 0.95),
+        (0.0, hub_r * 1.04),
+        (hub_h * 0.45, hub_r * 0.86),
+        (hub_h * 0.88, hub_r * 0.45),
+        (hub_h * 1.15, hub_r * 0.12),
+    ], n=24)
     return trimesh.util.concatenate(blade_parts), trimesh.util.concatenate(tip_parts), hub
 
 
@@ -237,50 +310,79 @@ def m_scimitar_prop(radius: float, blades: int = 3, pitch: float = 18.0, width: 
 # ===========================================================================
 
 def build_quadrotor_hq() -> dict:
-    """Autonomous carbon-fiber racing/research quadrotor (ETH/Skydio inspired)."""
+    """Sleek DJI/Skydio-inspired autonomous carbon-fiber quadrotor with spline-smooth shell."""
     g: dict[str, list] = {}
     add = lambda k, m: g.setdefault(k, []).append(m)
 
-    # Chamfered carbon lower + upper deck plates
+    # Chamfered carbon lower chassis plate & rear electronics spine
     add("carbon", _loft_x([
-        (0.032, 0.015, 0.0024, -0.003),
-        (0.020, 0.024, 0.0028, -0.003),
-        (-0.020, 0.024, 0.0028, -0.003),
-        (-0.032, 0.014, 0.0024, -0.003),
-    ], n=16))
-    # Sculpted aerodynamic satin-white canopy shell over the avionics bay
-    add("white", _loft_x([
-        (0.032, 0.007, 0.0035, 0.0025),
-        (0.022, 0.018, 0.0095, 0.0045),
-        (0.002, 0.022, 0.0115, 0.0055),
-        (-0.022, 0.019, 0.0090, 0.0045),
-        (-0.033, 0.009, 0.0035, 0.0020),
+        (0.032, 0.012, 0.0022, -0.0032),
+        (0.022, 0.022, 0.0026, -0.0032),
+        (0.000, 0.024, 0.0028, -0.0032),
+        (-0.022, 0.022, 0.0026, -0.0032),
+        (-0.033, 0.012, 0.0022, -0.0032),
     ], n=24))
-    # Front dark-glass FPV stereo sensor visor + metallic bezel
-    add("glass", _sph(1.0, (0.0285, 0.0, 0.0025), (0.0055, 0.0115, 0.0052), sub=2))
-    add("metal", _cyl(0.0036, 0.004, (0.032, 0.0, 0.0025), _rot((0, 1, 0), 90), n=16))
-    # Accent navy racing trim stripe along canopy spine
-    add("blue", _box((0.036, 0.006, 0.0022), (-0.002, 0.0, 0.0165)))
-    # Top compact LiPo pack & strap under/aft
-    add("battery", _box((0.028, 0.017, 0.0068), (-0.002, 0.0, -0.0085)))
-    add("gold", _box((0.004, 0.0185, 0.0075), (-0.002, 0.0, -0.0085)))
-    # Four tapered carbon tubular arms + brushless outrunner motor bells + copper windings + LED rings
+    # 12-station x 36-segment spline-smooth molded satin-white aerodynamic fuselage canopy
+    add("white", _loft_x([
+        (0.035, 0.0035, 0.0022, 0.0010),
+        (0.031, 0.0095, 0.0052, 0.0024),
+        (0.025, 0.0155, 0.0080, 0.0038),
+        (0.017, 0.0198, 0.0098, 0.0048),
+        (0.008, 0.0218, 0.0108, 0.0054),
+        (-0.002, 0.0220, 0.0108, 0.0054),
+        (-0.012, 0.0210, 0.0100, 0.0050),
+        (-0.021, 0.0185, 0.0086, 0.0044),
+        (-0.028, 0.0145, 0.0066, 0.0034),
+        (-0.033, 0.0092, 0.0044, 0.0024),
+        (-0.036, 0.0040, 0.0022, 0.0016),
+    ], n=36))
+    # Flush sleek dark-carbon recessed dorsal vent & low-profile RTK/GPS dome (NO blocky blue bar!)
+    add("dark", _loft_x([
+        (0.018, 0.0040, 0.0012, 0.0148),
+        (0.004, 0.0068, 0.0015, 0.0156),
+        (-0.012, 0.0062, 0.0014, 0.0152),
+        (-0.024, 0.0036, 0.0010, 0.0132),
+    ], n=16))
+    add("blue", _cyl(0.0046, 0.0014, (-0.006, 0.0, 0.0164), n=20))
+    # Front smoked-glass stereo obstacle-avoidance visor + gimbal optical camera lens
+    add("glass", _sph(1.0, (0.031, 0.0, 0.0018), (0.0065, 0.0122, 0.0054), sub=3))
+    add("metal", _cyl(0.0034, 0.0042, (0.0345, 0.0, 0.0012), _rot((0, 1, 0), 90), n=20))
+    add("glass", _sph(0.0028, (0.0365, 0.0, 0.0012), sub=2))
+    # Underslung compact LiPo smart battery pack with subtle gold contact latch
+    add("battery", _loft_x([
+        (0.018, 0.014, 0.0045, -0.0075),
+        (0.012, 0.016, 0.0050, -0.0078),
+        (-0.016, 0.016, 0.0050, -0.0078),
+        (-0.022, 0.013, 0.0042, -0.0074),
+    ], n=16))
+    add("gold", _box((0.003, 0.0165, 0.0055), (-0.004, 0.0, -0.0078)))
+    # Four sculpted aero carbon arms + sleek wide-pancake brushless outrunner motors
     for sx, sy in ((1, -1), (1, 1), (-1, -1), (-1, 1)):
-        tx, ty = sx * 0.030, sy * 0.030
-        add("carbon", _rod((sx * 0.012, sy * 0.012, -0.001), (tx, ty, 0.003), 0.0026, n=12))
-        # Aero motor pod + metallic bell + copper stator band
-        add("carbon", _cyl(0.0062, 0.0045, (tx, ty, 0.0042), n=20))
-        add("gold", _cyl(0.0050, 0.0036, (tx, ty, 0.0082), n=20))
-        add("motor", _cyl(0.0056, 0.0068, (tx, ty, 0.0126), n=24))
-        add("metal", _cyl(0.0016, 0.0050, (tx, ty, 0.0182), n=14))
-        # Sleek curved aerodynamic landing strut under each motor
-        add("carbon", _rod((tx * 0.88, ty * 0.88, 0.002), (tx * 0.96, ty * 0.96, -0.018), 0.0015, n=10))
-        add("metal", _sph(0.0020, (tx * 0.96, ty * 0.96, -0.0185), sub=1))
-        # Bright front cyan / rear red navigation LED beacon under motor pod
-        add("ledb" if sx > 0 else "led", _cyl(0.0032, 0.0018, (tx, ty, 0.0015), n=14))
-    # Dual rear telemetry antennas
+        tx, ty = sx * 0.0315, sy * 0.0315
+        arm_ang = math.degrees(math.atan2(ty, tx))
+        # Tapered flattened aerodynamic carbon boom
+        arm_len = math.hypot(tx - sx * 0.010, ty - sy * 0.010)
+        arm = _box((arm_len, 0.0048, 0.0028), (0.5 * (tx + sx * 0.010), 0.5 * (ty + sy * 0.010), 0.0005),
+                   _rot((0, 0, 1), arm_ang))
+        add("carbon", arm)
+        # Wide low-profile brushless pancake motor housing + recessed copper stator + brushed top bell
+        add("carbon", _cyl(0.0068, 0.0032, (tx, ty, 0.0020), n=24))
+        add("gold", _cyl(0.0054, 0.0022, (tx, ty, 0.0046), n=24))
+        add("motor", _cyl(0.0066, 0.0044, (tx, ty, 0.0076), n=28))
+        add("metal", _cyl(0.0058, 0.0010, (tx, ty, 0.0101), n=24))
+        add("metal", _cyl(0.0014, 0.0032, (tx, ty, 0.0118), n=16))
+        # Subtle under-pod navigation LED beacon (cyan front, red rear)
+        add("ledb" if sx > 0 else "led", _cyl(0.0034, 0.0016, (tx, ty, -0.0002), n=16))
+    # Sleek dual-arch composite landing skids (clean DJI-style skis instead of 4 pin sticks)
     for sy in (-1.0, 1.0):
-        add("dark", _rod((-0.026, sy * 0.008, 0.007), (-0.038, sy * 0.016, 0.021), 0.0007, n=8))
+        add("carbon", _rod((0.012, sy * 0.014, -0.004), (0.018, sy * 0.022, -0.0185), 0.0014, n=12))
+        add("carbon", _rod((-0.014, sy * 0.014, -0.004), (-0.018, sy * 0.022, -0.0185), 0.0014, n=12))
+        add("carbon", _rod((0.026, sy * 0.022, -0.0185), (-0.026, sy * 0.022, -0.0185), 0.0015, n=12))
+        add("metal", _sph(0.0017, (0.026, sy * 0.022, -0.0185), sub=1))
+        add("metal", _sph(0.0017, (-0.026, sy * 0.022, -0.0185), sub=1))
+    # Dual rear micro telemetry antennas
+    for sy in (-1.0, 1.0):
+        add("dark", _rod((-0.026, sy * 0.007, 0.005), (-0.036, sy * 0.013, 0.016), 0.0006, n=8))
     return g
 
 
@@ -728,21 +830,196 @@ def build_mocap_arena(scene, gs, model_fn):
     model_fn(scene, "mocap_truss", truss_parts, fixed=True)
 
 
-def build_urban_plaza(scene, gs, model_fn, occluders):
-    """Minimalist modern urban courtyard for quadx_track: curtain-wall glass & concrete towers."""
+def _add_uv_plane(scene, gs, name: str, extent: float, z: float, uv_tiles: float,
+                  diff_u8: np.ndarray, norm_u8: np.ndarray,
+                  roughness: float = 0.82, metallic: float = 0.05):
+    """Add a rock-solid, hardware-interpolated 3D UV-mapped ground/ocean plane mesh."""
+    import tempfile
+    from pathlib import Path
+
+    verts = np.array([
+        (-extent, -extent, z),
+        (extent, -extent, z),
+        (extent, extent, z),
+        (-extent, extent, z),
+    ], dtype=np.float32)
+    faces = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64)
+    uvs = np.array([
+        (0.0, uv_tiles),
+        (uv_tiles, uv_tiles),
+        (uv_tiles, 0.0),
+        (0.0, 0.0),
+    ], dtype=np.float32)
+    m = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
+    m.visual = trimesh.visual.TextureVisuals(uv=uvs)
+    m.fix_normals()
+    tdir = Path(tempfile.gettempdir()) / "pyflyt_vis_models"
+    tdir.mkdir(parents=True, exist_ok=True)
+    fp = tdir / f"plane_{name}.obj"
+    m.export(fp)
     scene.add_entity(
-        gs.morphs.Box(pos=(0.0, 0.0, -0.05), size=(260.0, 260.0, 0.10), fixed=True, collision=False),
-        surface=gs.surfaces.Plastic(color=(0.16, 0.175, 0.195, 1.0), roughness=0.72, metallic=0.05),
+        gs.morphs.Mesh(file=str(fp), collision=False, fixed=True),
+        surface=gs.surfaces.Default(
+            diffuse_texture=gs.textures.ImageTexture(image_array=diff_u8),
+            normal_texture=gs.textures.ImageTexture(image_array=norm_u8),
+            roughness=roughness,
+            metallic=metallic,
+            smooth=True,
+        ),
     )
-    # Clean perimeter courtyard road curbs + center plaza architectural ring
+
+
+_PLAZA_TEX_CACHE = None
+_OCEAN_TEX_CACHE = None
+_CLOUD_TEX_CACHE = None
+
+
+def _gen_plaza_maps(size: int = 1024) -> tuple[np.ndarray, np.ndarray]:
+    """Tileable 4x4 architectural concrete plaza slabs with crisp expansion joints."""
+    from scripts.pbr_assets import _fbm, _height_to_normal
+
+    yy, xx = np.mgrid[0:size, 0:size]
+    broad = _fbm(size, 6, 4, seed=811)
+    fine = _fbm(size, 32, 3, seed=827)
+    step = size // 4
+    gx, gy = xx % step, yy % step
+    joint = (gx < 3) | (gy < 3)
+    px, py = xx // step, yy // step
+    rng = np.random.default_rng(839)
+    slab_var = rng.uniform(-0.025, 0.025, (4, 4)).astype(np.float32)[py, px]
+    base = np.array((0.22, 0.24, 0.27), np.float32)[None, None, :]
+    diff = base * (0.90 + 0.14 * broad[..., None] + 0.06 * fine[..., None] + slab_var[..., None])
+    diff[joint] *= 0.62
+    h = 0.78 + 0.08 * fine + 0.05 * broad
+    h[joint] = 0.18
+    return np.clip(diff * 255.0, 0, 255).astype(np.uint8), _height_to_normal(h.astype(np.float32), strength=2.2)
+
+
+def _gen_ocean_maps(size: int = 1024) -> tuple[np.ndarray, np.ndarray]:
+    """Tileable directional deep-Atlantic ocean swells with rich anisotropic normal relief."""
+    from scripts.pbr_assets import _fbm, _height_to_normal
+
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    w1 = _fbm(size, 8, 4, seed=907)
+    w2 = 0.5 + 0.5 * np.sin((xx * 18.0 + yy * 6.0 + w1 * 2.2) * 2.0 * np.pi)
+    w3 = _fbm(size, 32, 3, seed=919)
+    h = np.clip(0.45 * w1 + 0.35 * w2 + 0.20 * w3, 0.0, 1.0)
+    deep = np.array((0.012, 0.058, 0.155), np.float32)
+    crest = np.array((0.052, 0.155, 0.295), np.float32)
+    diff = deep + (crest - deep) * (h ** 1.25)[..., None]
+    return np.clip(diff * 255.0, 0, 255).astype(np.uint8), _height_to_normal(h.astype(np.float32), strength=5.0)
+
+
+def build_sunset_ocean(scene, gs):
+    """Real 3D UV-mapped ocean surface mesh (zero screen-space jitter!) for rocket."""
+    global _OCEAN_TEX_CACHE
+    if _OCEAN_TEX_CACHE is None:
+        _OCEAN_TEX_CACHE = _gen_ocean_maps(1024)
+    diff_u8, norm_u8 = _OCEAN_TEX_CACHE
+    _add_uv_plane(
+        scene, gs, "sunset_ocean", extent=6000.0, z=0.0, uv_tiles=48.0,
+        diff_u8=diff_u8, norm_u8=norm_u8, roughness=0.14, metallic=0.32,
+    )
+
+
+def build_cloud_deck(scene, gs):
+    """Real 3D sculpted undulating cumulus cloud-sea mesh at z=1200..1950 m for missile.
+
+    Replaces the flat z=0 screen-space cloud plane that caused horizon seams and
+    camera-pan jitter with true perspective-locked 3D volumetric cloud tops!
+    """
+    global _CLOUD_TEX_CACHE
+    import tempfile
+    from pathlib import Path
+    from scripts.pbr_assets import _fbm, _height_to_normal
+
+    extent = 22000.0
+    nx, ny = 88, 88
+    xs = np.linspace(-extent, extent, nx, dtype=np.float32)
+    ys = np.linspace(-extent, extent, ny, dtype=np.float32)
+    xx, yy = np.meshgrid(xs, ys)
+
+    # Billowy multi-scale cumulus cloud-top heightfield (z = 1150..1950 m, well below 4 km dogfight)
+    c1 = np.sin(xx * 0.00055 + 0.4) * np.cos(yy * 0.00048 - 0.7)
+    c2 = np.abs(np.cos(xx * 0.0012 - yy * 0.0010 + 1.1))
+    c3 = np.sin(xx * 0.0024 + yy * 0.0021 - 0.5) * 0.45
+    billow = np.clip(0.50 + 0.42 * c1 + 0.38 * c2 + 0.20 * c3, 0.0, 1.6)
+    zz = 1150.0 + 480.0 * (billow ** 1.25)
+
+    verts = np.stack((xx.ravel(), yy.ravel(), zz.ravel()), axis=-1)
+    u = (xx.ravel() + extent) / (2.0 * extent)
+    v = 1.0 - (yy.ravel() + extent) / (2.0 * extent)
+    uvs = np.stack((u, v), axis=-1).astype(np.float32)
+
+    ii, jj = np.meshgrid(np.arange(nx - 1), np.arange(ny - 1))
+    v00 = (jj * nx + ii).ravel()
+    faces = np.vstack((
+        np.stack((v00, v00 + 1, v00 + nx + 1), axis=-1),
+        np.stack((v00, v00 + nx + 1, v00 + nx), axis=-1),
+    ))
+    m = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
+    m.visual = trimesh.visual.TextureVisuals(uv=uvs)
+    m.fix_normals()
+    tdir = Path(tempfile.gettempdir()) / "pyflyt_vis_models"
+    tdir.mkdir(parents=True, exist_ok=True)
+    fp = tdir / "cloud_deck_3d.obj"
+    m.export(fp)
+
+    if _CLOUD_TEX_CACHE is None:
+        sz = 1024
+        coords = np.linspace(-extent, extent, sz, dtype=np.float32)
+        gx, gy = np.meshgrid(coords, coords)
+        gc1 = np.sin(gx * 0.00055 + 0.4) * np.cos(gy * 0.00048 - 0.7)
+        gc2 = np.abs(np.cos(gx * 0.0012 - gy * 0.0010 + 1.1))
+        gc3 = np.sin(gx * 0.0024 + gy * 0.0021 - 0.5) * 0.45
+        gb = np.clip(0.50 + 0.42 * gc1 + 0.38 * gc2 + 0.20 * gc3, 0.0, 1.6) / 1.6
+        n_soft = _fbm(sz, 8, 4, seed=941)
+        n_puff = _fbm(sz, 24, 3, seed=953)
+        c_val = np.clip(0.52 * gb + 0.32 * n_soft + 0.16 * n_puff, 0.0, 1.0)
+        shadow_c = np.array((0.46, 0.54, 0.64), np.float32)
+        mid_c = np.array((0.76, 0.81, 0.87), np.float32)
+        sun_c = np.array((0.96, 0.97, 0.98), np.float32)
+        t1 = np.clip(c_val * 1.45, 0.0, 1.0)[..., None]
+        t2 = np.clip((c_val - 0.52) / 0.48, 0.0, 1.0)[..., None] ** 1.3
+        diff = shadow_c + (mid_c - shadow_c) * t1
+        diff = diff * (1.0 - 0.70 * t2) + sun_c * (0.70 * t2)
+        diff_u8 = np.clip(diff * 255.0, 0, 255).astype(np.uint8)
+        norm_u8 = _height_to_normal((0.60 * n_soft + 0.40 * n_puff).astype(np.float32), strength=1.8)
+        _CLOUD_TEX_CACHE = (diff_u8, norm_u8)
+
+    diff_u8, norm_u8 = _CLOUD_TEX_CACHE
+    scene.add_entity(
+        gs.morphs.Mesh(file=str(fp), collision=False, fixed=True),
+        surface=gs.surfaces.Default(
+            diffuse_texture=gs.textures.ImageTexture(image_array=diff_u8),
+            normal_texture=gs.textures.ImageTexture(image_array=norm_u8),
+            roughness=0.96,
+            metallic=0.0,
+            smooth=True,
+        ),
+    )
+
+
+def build_urban_plaza(scene, gs, model_fn, occluders):
+    """Minimalist modern urban courtyard for quadx_track: real 3D UV-textured concrete plaza & glass towers."""
+    global _PLAZA_TEX_CACHE
+    if _PLAZA_TEX_CACHE is None:
+        _PLAZA_TEX_CACHE = _gen_plaza_maps(1024)
+    diff_u8, norm_u8 = _PLAZA_TEX_CACHE
+    # Real 3D perspective-locked UV-mapped architectural concrete plaza (zero jitter, zero seam!)
+    _add_uv_plane(
+        scene, gs, "urban_plaza", extent=320.0, z=0.0, uv_tiles=40.0,
+        diff_u8=diff_u8, norm_u8=norm_u8, roughness=0.78, metallic=0.04,
+    )
+    # Clean raised perimeter courtyard curbs (14 cm high so zero Z-fighting with ground plane!)
     for s in (-16.0, 16.0):
         scene.add_entity(
-            gs.morphs.Box(pos=(s, 0.0, 0.015), size=(0.30, 32.0, 0.03), fixed=True, collision=False),
-            surface=gs.surfaces.Plastic(color=(0.42, 0.45, 0.49, 1.0)),
+            gs.morphs.Box(pos=(s, 0.0, 0.07), size=(0.42, 32.4, 0.14), fixed=True, collision=False),
+            surface=gs.surfaces.Plastic(color=(0.44, 0.47, 0.51, 1.0), roughness=0.75),
         )
         scene.add_entity(
-            gs.morphs.Box(pos=(0.0, s, 0.015), size=(32.0, 0.30, 0.03), fixed=True, collision=False),
-            surface=gs.surfaces.Plastic(color=(0.42, 0.45, 0.49, 1.0)),
+            gs.morphs.Box(pos=(0.0, s, 0.07), size=(32.4, 0.42, 0.14), fixed=True, collision=False),
+            surface=gs.surfaces.Plastic(color=(0.44, 0.47, 0.51, 1.0), roughness=0.75),
         )
     # Convert each geometric LOS cylinder occluder into a sleek modern glass-curtain-wall tower
     # (preserves exact (x, y, radius, height) occlusion geometry; zero zebra stripes or carbon weave!)
