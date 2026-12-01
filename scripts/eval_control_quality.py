@@ -78,17 +78,24 @@ def _load_checkpoint_policy(task: str, env, ckpt_path: Path, cfg: dict):
             task=task,
         )
 
-    if "actor" in cfg and "algorithm" in cfg:
+    if cfg.get("algo") == "flash_sac" or ("actor" in cfg and "algorithm" in cfg):
         train_cfg = copy.deepcopy(cfg)
     else:
-        train_cfg = build_cfg(task)
+        train_cfg = build_cfg()
 
     vec_env = RslVecEnv(env)
     tb_dir = tempfile.TemporaryDirectory(prefix="cq_tb_")
-    runner = OnPolicyRunner(vec_env, train_cfg, log_dir=tb_dir.name, device=str(env.device))
-    runner.load(str(ckpt_path), map_location=str(env.device))
-    runner.alg.actor.eval()
-    policy = runner.get_inference_policy(device=str(env.device))
+    if cfg.get("algo") == "flash_sac":
+        from algorithms.flash_sac import FlashSACRunner
+
+        runner = FlashSACRunner(vec_env, train_cfg, log_dir=tb_dir.name, device=str(env.device))
+        runner.load(str(ckpt_path), map_location=str(env.device))
+        policy = runner.get_inference_policy(device=str(env.device))
+    else:
+        runner = OnPolicyRunner(vec_env, train_cfg, log_dir=tb_dir.name, device=str(env.device))
+        runner.load(str(ckpt_path), map_location=str(env.device))
+        runner.alg.actor.eval()
+        policy = runner.get_inference_policy(device=str(env.device))
     return env, policy, tb_dir
 
 

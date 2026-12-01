@@ -454,8 +454,28 @@ def run_training(
             RslVecEnv(env), copy.deepcopy(cfg), log_dir=str(out), device=str(env.device)
         )
         steps_per_iter = cfg["num_steps_per_env"]
+    elif algo == "flash_sac":
+        from algorithms.flash_sac import FlashSACRunner
+
+        steps_per_iter = int(algo_overrides.pop("num_steps_per_env", 32))
+        cfg = {
+            "algo": "flash_sac",
+            "num_steps_per_env": steps_per_iter,
+            "algorithm": {
+                "hidden_dim": int(algo_overrides.pop("hidden_dim", 512)),
+                "batch_size": int(algo_overrides.pop("batch_size", 1024)),
+                "utd": int(algo_overrides.pop("utd", 4)),
+                "gamma": float(algo_overrides.pop("gamma", 0.99)),
+                "tau": float(algo_overrides.pop("tau", 0.005)),
+                "learning_rate": float(algo_overrides.pop("learning_rate", 3e-4)),
+                "buffer_size": int(algo_overrides.pop("buffer_size", 500_000)),
+            },
+        }
+        runner = FlashSACRunner(
+            RslVecEnv(env), copy.deepcopy(cfg), log_dir=str(out), device=str(env.device)
+        )
     else:
-        raise ValueError(f"unknown algo {algo!r} (expected 'ppo')")
+        raise ValueError(f"unknown algo {algo!r} (expected 'ppo' or 'flash_sac')")
     if resume:
         cands = sorted(out.glob("model_*.pt"), key=lambda p: int(p.stem.split("_")[1]))
         ckpt = cands[-1] if cands else out / "checkpoint.pt"

@@ -164,17 +164,20 @@ def main():
             residual_squash=squash,
             task=args.vehicle,
         )
-    if cfg.get("algo") == "flash_sac":
-        raise RuntimeError(
-            "flash_sac checkpoints are no longer supported (algorithm removed); "
-            f"re-train with PPO to evaluate {ckpt}"
-        )
     import tempfile
     _tb_dir = tempfile.TemporaryDirectory(prefix="eval_tb_")
-    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir=_tb_dir.name, device=str(env.device))
-    runner.load(str(ckpt))
-    actor = runner.alg.actor.eval()
-    policy = actor
+    if cfg.get("algo") == "flash_sac":
+        from algorithms.flash_sac import FlashSACRunner
+
+        runner = FlashSACRunner(RslVecEnv(env), cfg, log_dir=_tb_dir.name, device=str(env.device))
+        runner.load(str(ckpt), map_location=str(env.device))
+        actor = runner.actor.eval()
+        policy = runner.get_inference_policy(device=str(env.device))
+    else:
+        runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir=_tb_dir.name, device=str(env.device))
+        runner.load(str(ckpt))
+        actor = runner.alg.actor.eval()
+        policy = actor
     performance_paths = []
     if args.performance:
         from algorithms.inference import InferencePolicy

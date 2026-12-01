@@ -1,0 +1,259 @@
+"""rsl-rl-compatible FlashSAC runner (`FlashSACRunner`).
+
+What this module does
+---------------------
+Provides a drop-in off-policy `FlashSACRunner` that follows the exact same
+interface as `rsl_rl.runners.OnPolicyRunner`:
+  - Constructor: `FlashSACRunner(env: RslVecEnv, train_cfg: dict, log_dir: str, device: str)`
+  - Methods: `learn(num_learning_iterations)`, `save(path)`, `load(path, map_location=...)`,
+    `get_inference_policy(device=...)`
+
+This allows `algorithms/train_utils.py` (`run_training(..., algo="flash_sac")`),
+`scripts/eval.py`, and `scripts/run_offpolicy_crosscheck.py` to train, save,
+reload, and evaluate FlashSAC checkpoints through the exact same `RslVecEnv`
+pipeline as PPO.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+class _GPUReplayBuffer:
+    """Zero-copy circular replay buffer allocated directly on the training GPU."""
+
+    def __init__(self, capacity: int, obs_dim: int, act_dim: int, device: torch.device):
+        self.capacity = int(capacity)
+        self.device = device
+        self.obs = torch.zeros((capacity, obs_dim), device=device, dtype=torch.float32)
+        self.next_obs = torch.zeros((capacity, obs_dim), device=device, dtype=torch.float32)
+        self.act = torch.zeros((capacity, act_dim), device=device, dtype=torch.float32)
+        self.rew = torch.zeros((capacity, 1), device=device, dtype=torch.float32)
+        self.term = torch.zeros((capacity, 1), device=device, dtype=torch.float32)
+        self.ptr = 0
+        self.size = 0
+
+    @torch.no_grad()
+    def add_batch(
+        self,
+        obs: torch.Tensor,
+        act: torch.Tensor,
+        rew: torch.Tensor,
+        next_obs: torch.Tensor,
+        term: torch.Tensor,
+    ) -> None:
+        n = obs.shape[0]
+        idx = (torch.arange(n, device=self.device) + self.ptr) % self.capacity
+        self.obs[idx] = obs
+        self.act[idx] = act
+        self.rew[idx] = rew.reshape(-1, 1)
+        self.next_obs[idx] = next_obs
+        self.term[idx] = term.to(torch.float32).reshape(-1, 1)
+        self.ptr = (self.ptr + n) % self.capacity
+        self.size = min(self.size + n, self.capacity)
+
+    def sample(self, batch_size: int) -> tuple[torch.Tensor, ...]:
+        idx = torch.randint(0, self.size, (batch_size,), device=self.device)
+        return self.obs[idx], self.act[idx], self.rew[idx], self.next_obs[idx], self.term[idx]
+
+
+def _flash_mlp(in_dim: int, out_dim: int, hidden: int = 512) -> nn.Sequential:
+    """LayerNorm + SiLU MLP block for high-UTD GPU-batched FlashSAC."""
+    return nn.Sequential(
+        nn.Linear(in_dim, hidden),
+        nn.LayerNorm(hidden),
+        nn.SiLU(),
+        nn.Linear(hidden, hidden),
+        nn.LayerNorm(hidden),
+        nn.SiLU(),
+        nn.Linear(hidden, out_dim),
+    )
+
+
+class _SquashedGaussianActor(nn.Module):
+    def __init__(self, obs_dim: int, act_dim: int, hidden: int = 512):
+        super().__init__()
+        self.net = _flash_mlp(obs_dim, act_dim * 2, hidden=hidden)
+
+    def forward(self, obs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        mean, log_std = self.net(obs).chunk(2, dim=-1)
+        return mean, log_std.clamp(-5.0, 2.0)
+
+    def sample(self, obs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        mean, log_std = self.forward(obs)
+        normal = torch.distributions.Normal(mean, log_std.exp())
+        z = normal.rsample()
+        act = torch.tanh(z)
+        lp = normal.log_prob(z) - torch.log((1.0 - act.pow(2)).clamp_min(1e-6))
+        return act, lp.sum(dim=-1, keepdim=True)
+
+    @torch.no_grad()
+    def deterministic(self, obs: torch.Tensor) -> torch.Tensor:
+        mean, _ = self.forward(obs)
+        return torch.tanh(mean)
+
+
+class _TwinCritic(nn.Module):
+    def __init__(self, obs_dim: int, act_dim: int, hidden: int = 512):
+        super().__init__()
+        self.q1 = _flash_mlp(obs_dim + act_dim, 1, hidden=hidden)
+        self.q2 = _flash_mlp(obs_dim + act_dim, 1, hidden=hidden)
+
+    def forward(self, obs: torch.Tensor, act: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        x = torch.cat((obs, act), dim=-1)
+        return self.q1(x), self.q2(x)
+
+
+class FlashSACRunner:
+    """Drop-in `OnPolicyRunner`-compatible runner for FlashSAC on `RslVecEnv`."""
+
+    def __init__(self, env: Any, train_cfg: dict, log_dir: str | None = None, device: str = "cuda"):
+        self.env = env
+        self.cfg = copy.deepcopy(train_cfg)
+        self.log_dir = log_dir
+        self.device = torch.device(device)
+        self.current_learning_iteration = 0
+
+        obs_td = env.get_observations()
+        obs = obs_td["policy"] if hasattr(obs_td, "keys") else obs_td
+        self.obs_dim = int(obs.shape[-1])
+        self.act_dim = int(env.num_actions)
+        self.num_envs = int(env.num_envs)
+
+        # Read FlashSAC hyperparameters from train_cfg["algorithm"] with safe defaults.
+        alg_cfg = dict(self.cfg.get("algorithm") or {})
+        self.num_steps_per_env = int(self.cfg.get("num_steps_per_env", 32))
+        self.hidden = int(alg_cfg.get("hidden_dim", 512))
+        self.batch_size = int(alg_cfg.get("batch_size", 1024))
+        self.utd = int(alg_cfg.get("utd", 4))
+        self.gamma = float(alg_cfg.get("gamma", 0.99))
+        self.tau = float(alg_cfg.get("tau", 0.005))
+        self.lr = float(alg_cfg.get("learning_rate", 3e-4))
+        self.buffer_size = int(alg_cfg.get("buffer_size", 500_000))
+
+        self.actor = _SquashedGaussianActor(self.obs_dim, self.act_dim, self.hidden).to(self.device)
+        self.critic = _TwinCritic(self.obs_dim, self.act_dim, self.hidden).to(self.device)
+        self.critic_tgt = copy.deepcopy(self.critic)
+        self.actor_opt = torch.optim.Adam(self.actor.parameters(), lr=self.lr)
+        self.critic_opt = torch.optim.Adam(self.critic.parameters(), lr=self.lr)
+        self.log_alpha = torch.zeros(1, device=self.device, requires_grad=True)
+        self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=self.lr)
+        self.target_entropy = -float(self.act_dim)
+        self.buf = _GPUReplayBuffer(self.buffer_size, self.obs_dim, self.act_dim, self.device)
+        # Duck-type compatibility with OnPolicyRunner (`runner.alg.actor` / `runner.alg.update`).
+        self.alg = self
+
+    def update(self, *args: Any, **kwargs: Any) -> dict[str, float]:
+        """No-op hook for OnPolicyRunner timing wrappers (updates run inside learn())."""
+        return {}
+
+    def _unwrap(self, td: Any) -> torch.Tensor:
+        return (td["policy"] if hasattr(td, "keys") else td).to(self.device, dtype=torch.float32)
+
+    def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False) -> None:
+        """Run `num_learning_iterations` outer rollout+update iterations on `RslVecEnv`."""
+        self.actor.train()
+        self.critic.train()
+        obs = self._unwrap(self.env.get_observations())
+
+        for _ in range(int(num_learning_iterations)):
+            for _ in range(self.num_steps_per_env):
+                with torch.no_grad():
+                    if self.buf.size < self.batch_size:
+                        act = torch.empty((self.num_envs, self.act_dim), device=self.device).uniform_(
+                            -1.0, 1.0
+                        )
+                    else:
+                        act, _ = self.actor.sample(obs)
+
+                next_td, rew, dones, extras = self.env.step(act)
+                next_obs = self._unwrap(next_td)
+                time_outs = extras.get("time_outs", torch.zeros_like(dones)) if isinstance(extras, dict) else torch.zeros_like(dones)
+                term = dones.bool() & ~time_outs.bool()
+                real_next = next_obs
+                if isinstance(extras, dict) and "terminal_observations" in extras and bool(dones.any()):
+                    t_obs = self._unwrap(extras["terminal_observations"])
+                    real_next = torch.where(dones.bool()[:, None], t_obs, next_obs)
+                self.buf.add_batch(obs, act, rew.to(self.device), real_next, term)
+                obs = next_obs
+
+                if self.buf.size < self.batch_size:
+                    continue
+
+                for _ in range(self.utd):
+                    b_obs, b_act, b_rew, b_next, b_term = self.buf.sample(self.batch_size)
+                    with torch.no_grad():
+                        n_act, n_lp = self.actor.sample(b_next)
+                        q1_t, q2_t = self.critic_tgt(b_next, n_act)
+                        alpha = self.log_alpha.exp().detach()
+                        target_q = b_rew + self.gamma * (1.0 - b_term) * (
+                            torch.minimum(q1_t, q2_t) - alpha * n_lp
+                        )
+
+                    q1, q2 = self.critic(b_obs, b_act)
+                    c_loss = F.mse_loss(q1, target_q) + F.mse_loss(q2, target_q)
+                    self.critic_opt.zero_grad(set_to_none=True)
+                    c_loss.backward()
+                    torch.nn.utils.clip_grad_norm_(self.critic.parameters(), 10.0)
+                    self.critic_opt.step()
+
+                    pi, lp = self.actor.sample(b_obs)
+                    q1_pi, q2_pi = self.critic(b_obs, pi)
+                    alpha = self.log_alpha.exp().detach()
+                    a_loss = (alpha * lp - torch.minimum(q1_pi, q2_pi)).mean()
+                    self.actor_opt.zero_grad(set_to_none=True)
+                    a_loss.backward()
+                    torch.nn.utils.clip_grad_norm_(self.actor.parameters(), 10.0)
+                    self.actor_opt.step()
+
+                    alpha_loss = -(self.log_alpha.exp() * (lp.detach() + self.target_entropy)).mean()
+                    self.alpha_opt.zero_grad(set_to_none=True)
+                    alpha_loss.backward()
+                    self.alpha_opt.step()
+
+                    with torch.no_grad():
+                        for p, pt in zip(self.critic.parameters(), self.critic_tgt.parameters()):
+                            pt.lerp_(p, self.tau)
+
+            self.current_learning_iteration += 1
+
+    def save(self, path: str | None = None, infos: dict | None = None) -> dict:
+        state = {
+            "algo": "flash_sac",
+            "actor": self.actor.state_dict(),
+            "critic": self.critic.state_dict(),
+            "critic_tgt": self.critic_tgt.state_dict(),
+            "log_alpha": self.log_alpha.detach().cpu(),
+            "iter": self.current_learning_iteration,
+            "infos": infos,
+        }
+        if path is not None:
+            torch.save(state, str(path))
+        return state
+
+    def load(self, path: str, map_location: str | None = None, load_optimizer: bool = False) -> dict:
+        data = torch.load(str(path), map_location=map_location or self.device, weights_only=False)
+        self.actor.load_state_dict(data["actor"])
+        self.critic.load_state_dict(data["critic"])
+        self.critic_tgt.load_state_dict(data["critic_tgt"])
+        with torch.no_grad():
+            self.log_alpha.copy_(data["log_alpha"].to(self.device))
+        self.current_learning_iteration = int(data.get("iter", 0))
+        return data.get("infos") or {}
+
+    def get_inference_policy(self, device: str | None = None):
+        dev = torch.device(device) if device is not None else self.device
+        self.actor.to(dev).eval()
+
+        def _policy(obs_td: Any) -> torch.Tensor:
+            obs = (obs_td["policy"] if hasattr(obs_td, "keys") else obs_td).to(
+                dev, dtype=torch.float32
+            )
+            return self.actor.deterministic(obs)
+
+        return _policy
