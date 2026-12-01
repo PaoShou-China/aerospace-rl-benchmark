@@ -6,10 +6,10 @@ import numpy as np
 import yaml
 from environments.common.original_backend import bullet_utils as bullet_client
 
-from environments.environments.common.original_pyflyt.core.abstractions.base_drone import DroneClass
-from environments.environments.common.original_pyflyt.core.abstractions.camera import Camera
-from environments.environments.common.original_pyflyt.core.abstractions.lifting_surfaces import LiftingSurface, LiftingSurfaces
-from environments.environments.common.original_pyflyt.core.abstractions.motors import Motors
+from environments.common.original_pyflyt.core.abstractions.base_drone import DroneClass
+from environments.common.original_pyflyt.core.abstractions.camera import Camera
+from environments.common.original_pyflyt.core.abstractions.lifting_surfaces import LiftingSurface, LiftingSurfaces
+from environments.common.original_pyflyt.core.abstractions.motors import Motors
 
 
 class Fixedwing(DroneClass):

@@ -11,7 +11,7 @@ import numpy as np
 from environments.common.original_backend import bullet_api as p
 from gymnasium import spaces
 
-from environments.environments.common.original_pyflyt.gym_envs.quadx_envs.quadx_base_env import QuadXBaseEnv
+from environments.common.original_pyflyt.gym_envs.quadx_envs.quadx_base_env import QuadXBaseEnv
 
 
 class QuadXGatesEnv(QuadXBaseEnv):

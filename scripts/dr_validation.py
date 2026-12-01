@@ -42,7 +42,9 @@ def run_one(task, seed, domain_randomize, aero="realistic"):
         with torch.no_grad():
             while steps < cap and not done:
                 actions = controller.actions(obs)
-                obs, _, _, _, _ = env.step(actions)
+                obs, _, term, trunc, _ = env.step(actions)
+                if hasattr(controller, "reset_idx"):
+                    controller.reset_idx(term | trunc)
                 cohort.update(env)
                 steps += 1
                 if steps % 32 == 0 and cohort.finished():

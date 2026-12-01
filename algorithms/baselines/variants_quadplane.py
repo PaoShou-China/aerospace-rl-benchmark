@@ -191,7 +191,7 @@ class QuadplaneSE3PusherBaseline(Baseline):
         return (
             torch.cat(
                 (
-                    w_cmd / self.RATE_MAX,  # a0-a2: 机体角速度 / π
+                    w_cmd / math.pi,  # a0-a2: 机体角速度 / π
                     (2.0 * collective - 1.0)[:, None],  # a3: 总距 [0,1]
                     zero[:, None],
                     zero[:, None],
@@ -421,7 +421,7 @@ class QuadplaneL1WingBaseline(Baseline):
         return (
             torch.cat(
                 (
-                    w_cmd / self.RATE_MAX,  # a0-a2: 机体角速度 / π
+                    w_cmd / math.pi,  # a0-a2: 机体角速度 / π
                     (2.0 * collective - 1.0)[:, None],  # a3: 总距 [0,1]
                     a4[:, None],
                     a5[:, None],

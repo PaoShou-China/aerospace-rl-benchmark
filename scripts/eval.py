@@ -155,10 +155,13 @@ def main():
             residual_cfg.get("variant"),
             design=residual_cfg.get("controller_design"),
         )
+        rho = residual_cfg.get("residual_rho", cfg.get("residual_rho", 0.05))
+        squash = residual_cfg.get("residual_squash", cfg.get("residual_squash", "tanh"))
         env = ResidualVecEnv(
             env,
             controller,
-            residual_rho=float(cfg.get("residual_rho", 0.05)),
+            residual_rho=rho if isinstance(rho, (list, tuple)) else float(rho),
+            residual_squash=squash,
             task=args.vehicle,
         )
     if cfg.get("algo") == "flash_sac":

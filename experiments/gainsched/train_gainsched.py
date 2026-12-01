@@ -210,6 +210,7 @@ RECIPES = {
         algo="ppo",
         updates=2000,
         ppo=dict(
+            distribution="gaussian",
             num_steps_per_env=250,
             gamma=0.999,
             num_mini_batches=1,

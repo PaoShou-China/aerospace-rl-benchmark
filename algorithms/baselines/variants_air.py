@@ -218,7 +218,7 @@ class MissileTPNBaseline(_MissileRateBaseline):
         g_perp = g - (g * r_hat_w).sum(-1, keepdim=True) * r_hat_w
         a_cmd = (
             self._gain("N_PRIME")[:, None] * vc[:, None] * _cross_cols(lam_w, r_hat_w)
-            + self._gain("GRAV_BIAS")[:, None] * g_perp
+            - self._gain("GRAV_BIAS")[:, None] * g_perp
         )
         V = vb.norm(dim=-1).clamp_min(50.0)
         return self._rate_command(a_cmd, R, V)

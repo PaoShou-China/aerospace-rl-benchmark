@@ -7,8 +7,8 @@ from typing import Any, Literal
 import numpy as np
 from gymnasium import spaces
 
-from environments.environments.common.original_pyflyt.gym_envs.quadx_envs.quadx_base_env import QuadXBaseEnv
-from environments.environments.common.original_pyflyt.gym_envs.utils.waypoint_handler import WaypointHandler
+from environments.common.original_pyflyt.gym_envs.quadx_envs.quadx_base_env import QuadXBaseEnv
+from environments.common.original_pyflyt.gym_envs.utils.waypoint_handler import WaypointHandler
 
 
 class QuadXWaypointsEnv(QuadXBaseEnv):

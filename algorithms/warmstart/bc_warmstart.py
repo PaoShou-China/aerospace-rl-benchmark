@@ -514,7 +514,7 @@ def returns_to_go(rews, dones, gamma=None, *, bootstrap_values=None, terminated=
                 tail = rews[t] + boot * (trunc | cut_t)
             else:
                 tail = rews[t].clone()
-            acc = torch.where(d, tail, rews[t] + gamma * acc)
+            acc = torch.where(d | cut_t, tail, rews[t] + gamma * acc)
             # a target is invalid if it inherited value from an unfinished tail
             # without a bootstrap; propagate backward inside the episode
             invalid_tail = (trunc | cut_t) & (bootstrap_values is None)

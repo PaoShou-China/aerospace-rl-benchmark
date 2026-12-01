@@ -6,12 +6,12 @@ import numpy as np
 import yaml
 from environments.common.original_backend import bullet_utils as bullet_client
 
-from environments.environments.common.original_pyflyt.core.abstractions.base_drone import DroneClass
-from environments.environments.common.original_pyflyt.core.abstractions.boosters import Boosters
-from environments.environments.common.original_pyflyt.core.abstractions.boring_bodies import BoringBodies
-from environments.environments.common.original_pyflyt.core.abstractions.camera import Camera
-from environments.environments.common.original_pyflyt.core.abstractions.gimbals import Gimbals
-from environments.environments.common.original_pyflyt.core.abstractions.lifting_surfaces import LiftingSurface, LiftingSurfaces
+from environments.common.original_pyflyt.core.abstractions.base_drone import DroneClass
+from environments.common.original_pyflyt.core.abstractions.boosters import Boosters
+from environments.common.original_pyflyt.core.abstractions.boring_bodies import BoringBodies
+from environments.common.original_pyflyt.core.abstractions.camera import Camera
+from environments.common.original_pyflyt.core.abstractions.gimbals import Gimbals
+from environments.common.original_pyflyt.core.abstractions.lifting_surfaces import LiftingSurface, LiftingSurfaces
 
 
 class Rocket(DroneClass):

@@ -228,8 +228,8 @@ def _sr(report):
 def run_one(task, env_cls, env_kwargs, algo, name, overrides, updates, out_root):
     out = out_root / f"{algo}_{name}"
     t0 = time.perf_counter()
-    kw = dict(overrides)
-    kw.update(PPO_BASE[task])
+    kw = dict(PPO_BASE[task])
+    kw.update(overrides)
     env_kw = dict(env_kwargs)
     env_kw.update(kw.pop("env", {}))  # candidate 'env' key overrides env kwargs (wind tuning)
     report = run_training(

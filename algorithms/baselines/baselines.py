@@ -3885,7 +3885,7 @@ class QuadplaneHybridBaseline(Baseline):
         return (
             torch.cat(
                 (
-                    w_cmd / self.rate_max,  # a0..a2: body rates / pi
+                    w_cmd / math.pi,  # a0..a2: body rates / pi
                     (2.0 * throttle / self.THR_MAX - 1.0)[:, None],  # a3: collective
                     a4_cmd[:, None],
                     a5_cmd[:, None],
@@ -4094,7 +4094,7 @@ class MissileAPNBaseline(Baseline):
         rng = r_b.norm(dim=-1).clamp_min(1e-3)
         g = torch.tensor([0.0, 0.0, -9.81], device=self.device, dtype=COMPUTE_DTYPE).expand_as(r_b)
         r_hat_w = torch.einsum("nij,nj->ni", R, r_b / rng[:, None])
-        a_cmd = self.N * vc[:, None] * torch.linalg.cross(lam_w, r_hat_w) + 0.5 * self.N * (
+        a_cmd = self.N * vc[:, None] * torch.linalg.cross(lam_w, r_hat_w) - 0.5 * self.N * (
             g - (g * r_hat_w).sum(-1, keepdim=True) * r_hat_w
         )
         # express in body frame, drop the thrust-axis (b_x) component

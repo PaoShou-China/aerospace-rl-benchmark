@@ -24,13 +24,13 @@
       <inertia ixx="0.75" ixy="0" ixz="0" iyy="113.6" iyz="0" izz="113.6"/>
     </inertial>
     <collision>
-      <origin rpy="1.5708 0 0" xyz="0 0 0"/>
+      <origin rpy="0 1.5708 0" xyz="0 0 0"/>
       <geometry>
         <cylinder radius="0.1" length="3.0"/>
       </geometry>
     </collision>
     <visual>
-      <origin rpy="1.5708 0 0" xyz="0 0 0"/>
+      <origin rpy="0 1.5708 0" xyz="0 0 0"/>
       <geometry>
         <cylinder radius="0.1" length="3.0"/>
       </geometry>
@@ -47,12 +47,12 @@
     </inertial>
     <collision>
       <geometry>
-        <box size="0.45 0.02 0.40"/>
+        <box size="0.45 0.40 0.02"/>
       </geometry>
     </collision>
     <visual>
       <geometry>
-        <box size="0.45 0.02 0.40"/>
+        <box size="0.45 0.40 0.02"/>
       </geometry>
       <material name="grey"/>
     </visual>
@@ -72,12 +72,12 @@
     </inertial>
     <collision>
       <geometry>
-        <box size="0.45 0.02 0.40"/>
+        <box size="0.45 0.40 0.02"/>
       </geometry>
     </collision>
     <visual>
       <geometry>
-        <box size="0.45 0.02 0.40"/>
+        <box size="0.45 0.40 0.02"/>
       </geometry>
       <material name="grey"/>
     </visual>
@@ -97,12 +97,12 @@
     </inertial>
     <collision>
       <geometry>
-        <box size="0.45 0.40 0.02"/>
+        <box size="0.45 0.02 0.40"/>
       </geometry>
     </collision>
     <visual>
       <geometry>
-        <box size="0.45 0.40 0.02"/>
+        <box size="0.45 0.02 0.40"/>
       </geometry>
       <material name="grey"/>
     </visual>
@@ -122,12 +122,12 @@
     </inertial>
     <collision>
       <geometry>
-        <box size="0.45 0.40 0.02"/>
+        <box size="0.45 0.02 0.40"/>
       </geometry>
     </collision>
     <visual>
       <geometry>
-        <box size="0.45 0.40 0.02"/>
+        <box size="0.45 0.02 0.40"/>
       </geometry>
       <material name="grey"/>
     </visual>

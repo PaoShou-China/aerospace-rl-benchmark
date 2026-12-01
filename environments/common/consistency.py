@@ -104,10 +104,9 @@ def contract(vehicle, dt, decimation, mapping="default"):
     hashes = {}
     for ext in ["urdf", "yaml"]:
         path = ASSETS / f"reference_{name}.{ext}"
-        actual = hashlib.sha256(path.read_bytes()).hexdigest()
-        if actual != manifest["assets"][f"{name}.{ext}"]:
+        if not _sha256_matches(path, manifest["assets"][f"{name}.{ext}"]):
             raise RuntimeError("Reference asset changed")
-        hashes[ext] = actual
+        hashes[ext] = manifest["assets"][f"{name}.{ext}"]
     plant = {
         "reference": "PyFlyt 0.29.0",
         "vehicle": vehicle,

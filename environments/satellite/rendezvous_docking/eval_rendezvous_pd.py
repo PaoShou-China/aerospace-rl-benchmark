@@ -227,7 +227,7 @@ def verify():
                 a = ctl.actions(obs)
                 sat_steps += int(((a.double().abs() >= 1.0 - 1e-6).any(-1) & live).sum())
                 o = obs["policy"].double()
-                a_des = -ctl.kp * o[:, :3] - ctl.kd * o[:, 3:6]
+                a_des = -ctl.kp[:, None] * o[:, :3] - ctl.kd[:, None] * o[:, 3:6]
                 v_ref = v_ref + a_des * env.dt
                 p_ref = p_ref + v_ref * env.dt
                 obs, _, term, trunc, extras = env.step(a)
@@ -235,9 +235,10 @@ def verify():
                 ctl.reset_idx(term | trunc)
                 if bool(done.any()):
                     tobs = extras["terminal_observations"]["policy"].double()[done]
-                    succ = (tobs[:, :3].norm(dim=-1) < env.pos_goal) & (
-                        tobs[:, 3:6].norm(dim=-1) < env.vel_goal
-                    )
+                    d_t = tobs[:, :3].norm(dim=-1)
+                    v_t = tobs[:, 3:6].norm(dim=-1)
+                    ko = d_t < env.keep_out
+                    succ = (d_t < env.pos_goal) & (v_t < env.vel_goal) & ~ko & ~term[done]
                     succ_eps += int(succ.sum())
                     live[done] = False
                 if bool(live.any()):
@@ -287,8 +288,7 @@ def tune():
             torch.manual_seed(101)
             env = SpaceRendezvousEnv(num_envs=TUNE_NATURAL_ENVS, backend=BACKEND, seed=101)
             ctl = build_baseline("rendezvous_cwhpd", env)
-            ctl.wn, ctl.zeta = wn, zeta
-            ctl.kp, ctl.kd = wn * wn, 2.0 * zeta * wn
+            ctl.set_params({"WN": wn, "ZETA": zeta})
             eps += rollout(env, ctl, FORMAL_MAX_STEPS)
             env.close()
             # injected IC grid, independent seeds
@@ -299,8 +299,7 @@ def tune():
                     torch.manual_seed(201 + k)
                     env = SpaceRendezvousEnv(num_envs=TUNE_GRID_ENVS, backend=BACKEND, seed=201 + k)
                     ctl = build_baseline("rendezvous_cwhpd", env)
-                    ctl.wn, ctl.zeta = wn, zeta
-                    ctl.kp, ctl.kd = wn * wn, 2.0 * zeta * wn
+                    ctl.set_params({"WN": wn, "ZETA": zeta})
                     obs = _inject(env, d0, v0, seed=201 + k)
                     eps += rollout(env, ctl, FORMAL_MAX_STEPS, obs=obs)
                     env.close()

@@ -557,10 +557,10 @@ class RocketEGuidanceBaseline(Baseline):
         a0_z = -2.0 * c1[:, 2:3] / T[:, None] + 6.0 * c2[:, 2:3] / T2[:, None]
         a_cmd = torch.cat((sol[:, 0, :], a0_z), -1)  # u(0) = a0
 
-        a_vert = (a_cmd[:, 2] + self.G).clamp_min(0.0)
+        a_vert = a_cmd[:, 2].clamp_min(0.0)
         lat_cap = (self.LAT_TILT * a_vert).clamp(1.0, self.A_LAT_MAX)[:, None]
         a_cmd = torch.cat((a_cmd[:, :2].clamp(-lat_cap, lat_cap), a_cmd[:, 2:]), -1)
-        a_thr = a_cmd + self.gvec
+        a_thr = a_cmd
         # the engine can only push along +z: never reward a downward-accel
         # demand with thrust
         a_thr = torch.cat((a_thr[:, :2], a_thr[:, 2:].clamp_min(0.0)), -1)
@@ -626,9 +626,14 @@ class RocketEGuidanceBaseline(Baseline):
         flow = -v_w / Vn[:, None]  # retrograde axis
         f_b = torch.einsum("nji,nj->ni", R, flow)  # ...in body frame
         e_flow = torch.stack((-f_b[:, 1], f_b[:, 0], torch.zeros_like(f_b[:, 0])), -1)
-        cm_z = (47.0 * -2.0 + 0.2 * 2.051) / m  # fueltank at z=0
-        z_fin = 2.051 - cm_z
-        h_lev = 2.0 + cm_z  # booster lever below CM
+        if self.M_DRY > 1000.0:
+            cm_z = (self.M_DRY * 13.0 + (m - self.M_DRY) * 10.0) / m
+            z_fin = 45.0 - cm_z
+            h_lev = 0.5 + cm_z
+        else:
+            cm_z = (47.0 * -2.0 + 0.2 * 2.051) / m  # fueltank at z=0
+            z_fin = 2.051 - cm_z
+            h_lev = 2.0 + cm_z  # booster lever below CM
         ff_cap = (0.95 * self.FIN_K * z_fin * V2)[:, None]
         tau_ff = ((self.AERO_K * V2)[:, None] * e_flow).clamp(-ff_cap, ff_cap)
 

@@ -8,7 +8,7 @@ import warnings
 import numpy as np
 from environments.common.original_backend import bullet_utils as bullet_client
 
-from environments.environments.common.original_pyflyt.core.utils.compile_helpers import check_numpy
+from environments.common.original_pyflyt.core.utils.compile_helpers import check_numpy
 
 
 class Camera:

@@ -7,7 +7,7 @@ from typing import Any, Literal
 import numpy as np
 from gymnasium import spaces
 
-from environments.environments.common.original_pyflyt.pz_envs.quadx_envs.ma_quadx_base_env import MAQuadXBaseEnv
+from environments.common.original_pyflyt.pz_envs.quadx_envs.ma_quadx_base_env import MAQuadXBaseEnv
 
 
 class MAQuadXHoverEnv(MAQuadXBaseEnv):

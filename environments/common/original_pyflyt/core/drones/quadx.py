@@ -8,12 +8,12 @@ import numpy as np
 import yaml
 from environments.common.original_backend import bullet_utils as bullet_client
 
-from environments.environments.common.original_pyflyt.core.abstractions.base_controller import ControlClass
-from environments.environments.common.original_pyflyt.core.abstractions.base_drone import DroneClass
-from environments.environments.common.original_pyflyt.core.abstractions.boring_bodies import BoringBodies
-from environments.environments.common.original_pyflyt.core.abstractions.camera import Camera
-from environments.environments.common.original_pyflyt.core.abstractions.motors import Motors
-from environments.environments.common.original_pyflyt.core.abstractions.pid import PID
+from environments.common.original_pyflyt.core.abstractions.base_controller import ControlClass
+from environments.common.original_pyflyt.core.abstractions.base_drone import DroneClass
+from environments.common.original_pyflyt.core.abstractions.boring_bodies import BoringBodies
+from environments.common.original_pyflyt.core.abstractions.camera import Camera
+from environments.common.original_pyflyt.core.abstractions.motors import Motors
+from environments.common.original_pyflyt.core.abstractions.pid import PID
 
 
 class QuadX(DroneClass):

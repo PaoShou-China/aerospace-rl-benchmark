@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 import numpy as np
 
-from environments.environments.common.original_pyflyt.gym_envs.quadx_envs.quadx_base_env import QuadXBaseEnv
+from environments.common.original_pyflyt.gym_envs.quadx_envs.quadx_base_env import QuadXBaseEnv
 
 
 class QuadXHoverEnv(QuadXBaseEnv):

@@ -336,11 +336,11 @@ $a\in[-1,1]^4$: $a_0$ differential aileron ($\pm30^\circ$), $a_1$ elevator +
 rudder (opposite signs, $\pm20^\circ$), $a_2$ dead channel (main-wing camber 0),
 $a_3$ throttle mapped to $[0,1]$. Effective dimension 3.
 
-#### Observation space and termination (38 dims)
+#### Observation space and termination (39 dims)
 
 Body angular rate (3) + quaternion `xyzw` (4) + body velocity (3) + world position
 (3) + previous action (4) + control-surface/throttle state (6) + body-frame
-relative positions of 4 waypoints (12) + validity flags (4), 38 dims, not
+relative positions of 4 waypoints (12) + validity flags (4), 39 dims, not
 normalized inside the environment. Visiting all 4 waypoints within
 120 s / 3600 steps is success; ground contact or $\|p\|>100$ m is failure; other
 timeouts are incomplete.
@@ -409,11 +409,11 @@ region (~3–12 m/s body-axis speed).
 | a4–a6 | fixed-wing surfaces (differential aileron/elevator+rudder/dead main wing) | $[-1,1]$ |
 | a7 | forward pusher throttle | $[0,1]$ |
 
-#### Observation space and termination (42 dims)
+#### Observation space and termination (47 dims)
 
 Body angular rate (3) + quaternion `xyzw` (4) + body velocity (3) + world position
 (3) + previous action (8) + 5 surface and 5 motor states (10) + body-frame
-relative positions of 4 waypoints (12) + validity flags (4), 42 dims, not
+relative positions of 4 waypoints (12) + validity flags (4), 47 dims, not
 normalized inside the environment. Visiting all 4 waypoints within 1200 steps is
 success; ground contact or $\|p\|>120$ m is failure; other timeouts are
 incomplete.

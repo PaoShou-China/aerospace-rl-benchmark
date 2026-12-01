@@ -2002,8 +2002,6 @@ def _ring(scene, radius, color, center=(0, 0, 0), n=72, plane="xy", tube=0.05,
         if L < 1e-9:
             continue
         q = _quat_z_to(d / L)
-        if quat is not None:
-            q = _quat_mul_np(quat, q)
         out.append(_cyl(scene, tube, L, color, tuple(0.5 * (p0 + p1)), q))
     return out
 
@@ -5099,7 +5097,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
     rgb_frames = []
     big = task == "rendezvous"
     space = task in ("docking", "rendezvous")
-    k = 7.0 if big else 5.0
+    k = 1.0
     c_size = (2.0 if big else 1.0) * k
     s_size = (3.0 if big else 1.5) * k
     # Docking / rendezvous recorded paths run straight through the target (the
@@ -5565,7 +5563,7 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                         y = ny + oy + wob * math.cos(fi * 1.3 + ph * 2.0)
                         zz = zs[k] + flame["dz"][idx] * 0.6 * math.sin(fi * 2.3 + ph * 2.0)
                         m.set_pos((x, y, zz))
-                    ents["flame_nozzle"].set_pos((nx, ny, max(nozzle[2] + 0.3, 1.0)))
+                    ents["flame_nozzle"].set_pos((nx, ny, max(nozzle[2] + 0.04, 0.23)))
                     _PLUME = (
                         tuple(float(v) for v in nozzle),
                         (0.0, 0.0, -1.0),
@@ -5581,15 +5579,15 @@ def render(task, frames, extras, out_path, fps, closeup=False, poster_path=None)
                             (
                                 nx + e["dx"] * (0.7 + 0.5 * math.sin(fi * 0.9 + ph * 6.3)),
                                 ny + e["dy"] * (0.7 + 0.5 * math.cos(fi * 0.7 + ph * 5.1)),
-                                max(tailz - 1.0 - 2.6 * (0.5 + 0.5 * math.sin(fi * 1.3 + ph * 9.4)),
-                                    0.7),
+                                max(tailz - 0.10 - 0.25 * (0.5 + 0.5 * math.sin(fi * 1.3 + ph * 9.4)),
+                                    0.22),
                             )
                         )
                     # impingement pool on the pad, revealed as the plume tail
-                    # reaches the concrete
+                    # reaches the deck (z_deck = 0.18 m)
                     for j, disc in enumerate(ents["plume_pad"]):
-                        if zs[-1] < 3.0 - 4.0 * j:
-                            disc.set_pos((0.0, 0.0, 0.42 + 0.04 * j))
+                        if zs[-1] < 1.2 - 0.35 * j:
+                            disc.set_pos((nx, ny, 0.20 + 0.01 * j))
                         else:
                             disc.set_pos(tuple(HIDDEN))
                 else:
@@ -5917,7 +5915,10 @@ def main():
     env.close()
 
     if args.stride and args.stride > 1:
+        last = frames[-1]
         frames = frames[:: args.stride]
+        if frames[-1] is not last:
+            frames.append(last)
     elif args.clip_frames and args.clip_frames < len(frames):
         idx = np.linspace(0, len(frames) - 1, args.clip_frames).round().astype(int)
         frames = [frames[i] for i in idx]

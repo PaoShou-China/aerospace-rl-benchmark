@@ -8,8 +8,8 @@ from abc import ABC, abstractmethod
 import numpy as np
 from environments.common.original_backend import bullet_utils as bullet_client
 
-from environments.environments.common.original_pyflyt.core.abstractions.base_controller import ControlClass
-from environments.environments.common.original_pyflyt.core.abstractions.camera import Camera
+from environments.common.original_pyflyt.core.abstractions.base_controller import ControlClass
+from environments.common.original_pyflyt.core.abstractions.camera import Camera
 
 
 class DroneClass(ABC):

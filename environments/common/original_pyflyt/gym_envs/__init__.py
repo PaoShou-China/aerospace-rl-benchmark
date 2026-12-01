@@ -2,7 +2,7 @@
 
 from gymnasium.envs.registration import register
 
-from environments.environments.common.original_pyflyt.gym_envs.utils.flatten_waypoint_env import FlattenWaypointEnv
+from environments.common.original_pyflyt.gym_envs.utils.flatten_waypoint_env import FlattenWaypointEnv
 
 # QuadX Envs
 register(

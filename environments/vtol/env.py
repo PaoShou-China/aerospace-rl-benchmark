@@ -49,10 +49,9 @@ lifting surfaces, and throttle handling.
 
 import math
 import torch
-from tensordict import TensorDict
 from environments.common.plant import TensorPlant
 from environments.common.dynamics import COMPUTE_DTYPE, inverse_rotate
-from algorithms.baselines.baselines import QuadplaneHybridBaseline
+from algorithms.baselines.variants_quadplane import QuadplaneSE3PusherBaseline
 from environments.common.residual import ResidualActionMixin
 from environments.common.base_env import BaseEnv
 from environments.common.domain_randomization import (
@@ -104,10 +103,8 @@ class QuadplaneWaypointsEnv(BaseEnv, ResidualActionMixin):
     # centroid).  Plant property applied on every reset; value validated
     # open-loop by the hybrid baseline tuner.
     RATE_PID_INTEGRAL_PRELOAD = (0.0, 0.0213, 0.0)
-    # conventional controller: hybrid mode-switching cascade autopilot
-    # (baselines.py hybrid_cascade; quad collective + tilt at low speed,
-    # surfaces + pusher in wing-borne flight)
-    conventional_controller = QuadplaneHybridBaseline
+    # conventional controller: SE(3) attitude + forward pusher (default quadplane baseline)
+    conventional_controller = QuadplaneSE3PusherBaseline
     PERTURBABLE_PARAMS = {
         "thrust": 1.0,
         "mass": 1.0,

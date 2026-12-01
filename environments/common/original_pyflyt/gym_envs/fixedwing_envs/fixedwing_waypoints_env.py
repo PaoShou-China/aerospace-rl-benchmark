@@ -7,8 +7,8 @@ from typing import Any, Literal
 import numpy as np
 from gymnasium import spaces
 
-from environments.environments.common.original_pyflyt.gym_envs.fixedwing_envs.fixedwing_base_env import FixedwingBaseEnv
-from environments.environments.common.original_pyflyt.gym_envs.utils.waypoint_handler import WaypointHandler
+from environments.common.original_pyflyt.gym_envs.fixedwing_envs.fixedwing_base_env import FixedwingBaseEnv
+from environments.common.original_pyflyt.gym_envs.utils.waypoint_handler import WaypointHandler
 
 
 class FixedwingWaypointsEnv(FixedwingBaseEnv):

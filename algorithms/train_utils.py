@@ -1068,6 +1068,11 @@ def run_training(
             for group in runner.alg.optimizer.param_groups:
                 group["lr"] = lr
     elif algo == "ppo" and (lr_sigma_coupling or sigma_pin):
+        if not hasattr(runner.alg.actor.distribution, "log_std_param"):
+            raise ValueError(
+                "lr_sigma_coupling / sigma_pin requires distribution='gaussian' "
+                f"(got {type(runner.alg.actor.distribution).__name__})"
+            )
 
         def _couple():
             if sigma_pin:

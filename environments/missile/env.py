@@ -720,6 +720,9 @@ class MissileInterceptEnv(BaseEnv, ResidualActionMixin):
         miss_ev = torch.zeros_like(active)
         for _ in range(self.plant.physics_per_control):
             sub = ~(self.terminated | self.truncated)
+            self.sim_time.copy_(
+                torch.where(sub, self.sim_time + self.plant.physics_dt, self.sim_time)
+            )
             if self.energy_model:
                 # Budget the speed state before moving the target, then
                 # integrate its position along the current manoeuvre direction.
@@ -738,9 +741,6 @@ class MissileInterceptEnv(BaseEnv, ResidualActionMixin):
                 sub,
                 target_state=(tp, tq, tv, torch.zeros_like(tv)),
                 restore=restore,
-            )
-            self.sim_time.copy_(
-                torch.where(sub, self.sim_time + self.plant.physics_dt, self.sim_time)
             )
             pm, _, vm, _ = self.plant.state()  # cached post-substep state
             r = tp - pm

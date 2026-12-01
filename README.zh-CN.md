@@ -179,7 +179,7 @@ python scripts/eval.py rocket --performance --out results/cuda_rocket
 
 | 任务 | 观测维度 | 动作维度 | 策略频率 / 步长 | 成功判据摘要 |
 |---|---:|---:|---|---|
-| Satellite attitude (CMG) | 26 | 4 | 40 Hz | 姿态误差 < 0.05 rad，\|ω\| < 0.02 rad/s |
+| Satellite attitude (CMG) | 27 | 4 | 40 Hz | 姿态误差 < 0.05 rad，\|ω\| < 0.02 rad/s |
 | Low-thrust transfer | 8 | 3 | 300 s/步 | 末端轨道根数回报 |
 | Docking | 6 | 3 | 1 s/步 | 距离 < 1 m，速度 < 0.1 m/s |
 | Rendezvous | 6 | 3 | 1 s/步 | 距离 < 10 m，速度 < 0.5 m/s，遵守禁飞球 |

@@ -9,7 +9,7 @@ from environments.common.original_backend import bullet_api as p
 from gymnasium import Space, spaces
 from pettingzoo import ParallelEnv
 
-from environments.environments.common.original_pyflyt.core import Aviary
+from environments.common.original_pyflyt.core import Aviary
 
 
 class MAQuadXBaseEnv(ParallelEnv):

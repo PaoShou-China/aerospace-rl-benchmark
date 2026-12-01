@@ -276,7 +276,10 @@ class ResidualVecEnv:
         s["nominal_abs_sum_channel"] += nominal.abs().sum(0).to(torch.float32)
         clipped = composed.abs() > (self.action_upper + 1e-6)
         s["composed_clip_envsteps"] += clipped.any(-1).sum().to(torch.float32)
-        eff_limit = self.residual_limit.abs().to(r_abs.dtype) * float(self.last_authority_scale)
+        scale_t = self.last_authority_scale
+        if torch.is_tensor(scale_t):
+            scale_t = scale_t.to(device=r_abs.device, dtype=r_abs.dtype)
+        eff_limit = self.residual_limit.abs().to(r_abs.dtype) * scale_t
         at_limit = r_abs > (eff_limit - 1e-4)
         s["residual_clip_envsteps"] += at_limit.any(-1).sum().to(torch.float32)
         # residual opposing the nominal action on at least one channel

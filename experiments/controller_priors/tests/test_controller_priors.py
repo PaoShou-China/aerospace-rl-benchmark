@@ -1,3 +1,5 @@
+import os
+import tempfile
 """Tests for the controller-prior experiment chain (residual + BC data)."""
 
 import copy
@@ -260,7 +262,7 @@ def test_normalizer_checkpoint_roundtrip():
     env = make_env(4, seed=19)
     cfg = build_cfg(learning_rate=3e-4, gamma=0.999)
     runner = OnPolicyRunner(
-        RslVecEnv(env), copy.deepcopy(cfg), log_dir="/tmp/cp_test_tb", device="cpu"
+        RslVecEnv(env), copy.deepcopy(cfg), log_dir=os.path.join(tempfile.gettempdir(), "cp_test_tb"), device="cpu"
     )
     obs = torch.rand(64, 1, 6)
     acts = torch.rand(64, 1, 3) * 2 - 1
@@ -280,12 +282,12 @@ def test_normalizer_checkpoint_roundtrip():
     )
     probe = torch.rand(10, 1, 6)
     before = runner.alg.actor({"policy": probe.reshape(10, 6)}).clone()
-    path = "/tmp/cp_test_bc.pt"
+    path = os.path.join(tempfile.gettempdir(), "cp_test_bc.pt")
     _save_runner(runner, path)
     runner2 = OnPolicyRunner(
         RslVecEnv(make_env(4, seed=19)),
         copy.deepcopy(cfg),
-        log_dir="/tmp/cp_test_tb2",
+        log_dir=os.path.join(tempfile.gettempdir(), "cp_test_tb2"),
         device="cpu",
     )
     runner2.load(path)
@@ -305,7 +307,7 @@ def test_frozen_bc_base_zero_residual_reproduces_policy_trajectory():
     runner = OnPolicyRunner(
         RslVecEnv(env_ref),
         copy.deepcopy(cfg),
-        log_dir="/tmp/cp_test_frozen_tb",
+        log_dir=os.path.join(tempfile.gettempdir(), "cp_test_frozen_tb"),
         device="cpu",
     )
     base = PolicyBaseController(
@@ -330,17 +332,17 @@ def test_residual_checkpoint_rebuild():
     ctrl = make_controller(env)
     wrapped = ResidualVecEnv(env, ctrl, residual_rho=0.05, task="docking")
     runner = OnPolicyRunner(
-        RslVecEnv(wrapped), copy.deepcopy(cfg), log_dir="/tmp/cp_test_tb3", device="cpu"
+        RslVecEnv(wrapped), copy.deepcopy(cfg), log_dir=os.path.join(tempfile.gettempdir(), "cp_test_tb3"), device="cpu"
     )
     zero_init_policy_output(runner)
     probe = runner.alg.actor({"policy": wrapped.get_observations()["policy"]})
     assert float(probe.abs().max()) == pytest.approx(0.0, abs=1e-6)
-    path = "/tmp/cp_test_res.pt"
+    path = os.path.join(tempfile.gettempdir(), "cp_test_res.pt")
     _save_runner(runner, path)
     runner2 = OnPolicyRunner(
         RslVecEnv(make_env(4, seed=21)),
         copy.deepcopy(cfg),
-        log_dir="/tmp/cp_test_tb4",
+        log_dir=os.path.join(tempfile.gettempdir(), "cp_test_tb4"),
         device="cpu",
     )
     runner2.load(path)
@@ -427,7 +429,7 @@ def test_weighted_bc_summary_and_finite_loss():
     env = make_env(4, seed=29)
     cfg = build_cfg(learning_rate=3e-4, gamma=0.999)
     runner = OnPolicyRunner(
-        RslVecEnv(env), copy.deepcopy(cfg), log_dir="/tmp/cp_test_tb5", device="cpu"
+        RslVecEnv(env), copy.deepcopy(cfg), log_dir=os.path.join(tempfile.gettempdir(), "cp_test_tb5"), device="cpu"
     )
     obs = torch.rand(32, 1, 6)
     acts = torch.rand(32, 1, 3) * 2 - 1
@@ -885,7 +887,7 @@ def test_kl_anchor_ppo_wraps_ppo_and_decays_beta():
     )
     assert cfg["algorithm"]["class_name"] == "algorithms.ppo.kl_anchor:KLAnchorPPO"
     runner = OnPolicyRunner(
-        RslVecEnv(env), copy.deepcopy(cfg), log_dir="/tmp/cp_test_tb6", device="cpu"
+        RslVecEnv(env), copy.deepcopy(cfg), log_dir=os.path.join(tempfile.gettempdir(), "cp_test_tb6"), device="cpu"
     )
     assert isinstance(runner.alg, KLAnchorPPO)
     runner.alg.set_bc_anchor(coef=0.05, decay_updates=4)

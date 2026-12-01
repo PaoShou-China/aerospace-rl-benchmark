@@ -9,7 +9,7 @@ import numpy as np
 from environments.common.original_backend import bullet_api as p
 from gymnasium.spaces import Box
 
-from environments.environments.common.original_pyflyt.gym_envs.rocket_envs.rocket_base_env import RocketBaseEnv
+from environments.common.original_pyflyt.gym_envs.rocket_envs.rocket_base_env import RocketBaseEnv
 
 
 class RocketLandingEnv(RocketBaseEnv):

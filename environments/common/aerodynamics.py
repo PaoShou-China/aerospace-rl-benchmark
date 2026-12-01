@@ -508,7 +508,7 @@ class LiftingSurfaceBatch:
         cl = cl_qs + (cl_k - cl_k_static) + vortex
         # Vortex normal force projected on the chord: the shedding vortex
         # carries the same drag penalty a separated wake would.
-        cd = cd_qs + vortex * torch.sin(alpha_eff)
+        cd = (cd_qs + vortex * torch.sin(alpha_eff)).clamp_min(0.0)
         cm = cm_qs - _DS_CM * vortex
         if mask is None:
             self._fsep.copy_(f_new)
@@ -545,7 +545,7 @@ class LiftingSurfaceBatch:
             produces roll/pitch damping from the spanwise lift distribution.
         ground_height : (n, k) tensor, optional
             Height of each station above the ground plane [m].  Enables the
-            wing-in-ground-effect correction (see :func:`ground_effect_ratio`).
+            wing-in-ground-effect correction (see :func:`ground_effect`).
         mask : (n,) bool tensor, optional
             Active replicas.  Inactive replicas keep every persistent state
             (servo lag/backlash/delay, unsteady/dynamic-stall/aeroelastic
@@ -574,7 +574,7 @@ class LiftingSurfaceBatch:
                 )
         if self.realistic:
             target = cmd.clamp(-1.0, 1.0)
-            deadband = self.deadband * self.deadband_scale
+            deadband = (self.deadband * self.deadband_scale).clamp(0.0, 0.99)
             if self.deadband > 0.0:
                 magnitude = (target.abs() - deadband).clamp_min(0.0) / (1.0 - deadband)
                 target = torch.sign(target) * magnitude

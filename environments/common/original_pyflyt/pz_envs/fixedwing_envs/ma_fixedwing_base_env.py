@@ -8,8 +8,8 @@ import numpy as np
 from gymnasium import Space, spaces
 from pettingzoo import ParallelEnv
 
-from environments.environments.common.original_pyflyt.core import Aviary
-from environments.environments.common.original_pyflyt.core.utils.compile_helpers import jitter
+from environments.common.original_pyflyt.core import Aviary
+from environments.common.original_pyflyt.core.utils.compile_helpers import jitter
 
 
 class MAFixedwingBaseEnv(ParallelEnv):

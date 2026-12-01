@@ -12,8 +12,8 @@ from environments.common.original_backend import bullet_api as p
 from environments.common.original_backend import bullet_data as pybullet_data
 from environments.common.original_backend import bullet_utils as bullet_client
 
-from environments.environments.common.original_pyflyt.core.abstractions import DroneClass, WindFieldClass
-from environments.environments.common.original_pyflyt.core.drones import Fixedwing, QuadX, Rocket
+from environments.common.original_pyflyt.core.abstractions import DroneClass, WindFieldClass
+from environments.common.original_pyflyt.core.drones import Fixedwing, QuadX, Rocket
 
 DroneIndex = int
 

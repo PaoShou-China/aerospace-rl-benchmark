@@ -21,11 +21,15 @@ genesis-world==1.4.4
 # Frozen original_pyflyt plant code (numba-jitted helpers)
 numba==0.64.0
 
-# Config, logging, video rendering
+# Config, logging, video rendering, 3D mesh & diagnostics
 pyyaml==6.0.3
 tensorboard==2.20.0
 imageio==2.37.3
 imageio-ffmpeg==0.6.0
+pillow>=10.0.0
+trimesh>=4.0.0
+plotly>=5.20.0
+quadrants>=1.0.0
 
 # Experiment analysis figures (experiments/controller_priors/analysis/plot.py)
 matplotlib==3.10.8

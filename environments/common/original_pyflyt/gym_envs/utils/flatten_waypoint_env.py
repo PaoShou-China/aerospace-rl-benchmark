@@ -6,7 +6,7 @@ import numpy as np
 from gymnasium.core import Env, ObservationWrapper
 from gymnasium.spaces import Box
 
-from environments.environments.common.original_pyflyt.gym_envs.utils.waypoint_handler import WaypointHandler
+from environments.common.original_pyflyt.gym_envs.utils.waypoint_handler import WaypointHandler
 
 
 class FlattenWaypointEnv(ObservationWrapper):

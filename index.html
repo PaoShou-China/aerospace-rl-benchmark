@@ -612,7 +612,7 @@
             <p class="cat" data-i18n="task.satellite.cat">Spacecraft · CMG attitude</p>
             <h3>Satellite Attitude</h3>
             <p class="desc" data-i18n="task.satellite.desc">Attitude control with 4 control moment gyros and a singularity-aware allocator.</p>
-            <p class="spec" data-i18n="task.satellite.spec"><span>obs 26</span> <span>act 4</span> <span>40 Hz</span> <span>1200 steps / 30 s</span></p>
+            <p class="spec" data-i18n="task.satellite.spec"><span>obs 27</span> <span>act 4</span> <span>40 Hz</span> <span>1200 steps / 30 s</span></p>
             <div class="task-actions">
               <button class="pill-btn diag-open" type="button" data-task-id="satellite" data-title="Satellite Attitude" data-i18n="task.btnDiag">3D &amp; GNC Diagnostics</button>
             </div>
@@ -1277,6 +1277,8 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
     video.addEventListener('dblclick', () => {
       const lb = document.createElement('div');
       lb.className = 'lightbox';
+      lb.setAttribute('role', 'dialog');
+      lb.setAttribute('aria-modal', 'true');
       const big = document.createElement('video');
       big.src = video.currentSrc || video.src;
       big.controls = true;
@@ -1294,12 +1296,16 @@ python scripts/plot_diagnostics.py quadx --pdf</code></pre>
         big.currentTime = video.currentTime;
         big.play().catch(() => {});
       });
-      const dismiss = () => { big.pause(); lb.remove(); };
+      const onEsc = e => { if (e.key === 'Escape') dismiss(); };
+      const dismiss = () => {
+        document.removeEventListener('keydown', onEsc);
+        big.pause();
+        lb.remove();
+        video.focus({ preventScroll: true });
+      };
       close.addEventListener('click', dismiss);
       lb.addEventListener('click', e => { if (e.target === lb) dismiss(); });
-      document.addEventListener('keydown', function onEsc(e) {
-        if (e.key === 'Escape') { dismiss(); document.removeEventListener('keydown', onEsc); }
-      });
+      document.addEventListener('keydown', onEsc);
     });
     const p = video.play();
     if (p && p.catch) p.catch(() => {});

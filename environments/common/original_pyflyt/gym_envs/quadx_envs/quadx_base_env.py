@@ -9,8 +9,8 @@ import numpy as np
 from environments.common.original_backend import bullet_api as p
 from gymnasium import spaces
 
-from environments.environments.common.original_pyflyt.core.aviary import Aviary
-from environments.environments.common.original_pyflyt.core.utils.compile_helpers import check_numpy
+from environments.common.original_pyflyt.core.aviary import Aviary
+from environments.common.original_pyflyt.core.utils.compile_helpers import check_numpy
 
 
 class QuadXBaseEnv(gymnasium.Env):
