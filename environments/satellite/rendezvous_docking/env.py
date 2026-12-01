@@ -110,10 +110,14 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
 
     def __init__(self,num_envs=64,backend='cpu',seed=7,
                  residual=False,init_range=None,init_vmax=None,plant_kwargs=None,
-                 param_mismatch=None,domain_randomize=None):
+                 param_mismatch=None,domain_randomize=None,expose_resources=False):
         if num_envs<1:raise ValueError('n must be positive')
         if backend not in ('cpu','gpu'):raise ValueError(backend)
         self.num_envs=num_envs
+        # Optional MDP resource-observability toggle for E5 POMDP vs. MDP ablation:
+        # False (default) -> 6-D (p, v); True -> 8-D (p, v, fuel_rem_frac, time_rem_frac).
+        self.expose_resources = bool(expose_resources)
+        self.num_obs = 8 if self.expose_resources else 6
         # experiment-only overrides (defaults keep the benchmark contract):
         # demonstration-coverage scans move the spawn shell; model-mismatch
         # scans move the TRUE plant constants while the controller keeps its own
@@ -237,7 +241,12 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         self.fuel.add_(torch.where(mask,fuel,torch.zeros_like(fuel)))
 
     def _observe(self,mask):
-        obs=torch.cat((self.p,self.v),-1)
+        if self.expose_resources:
+            fuel_rem = (1.0 - self.fuel / max(float(self.fuel0), 1e-6)).clamp(0.0, 1.0)
+            time_rem = (1.0 - self.count.to(COMPUTE_DTYPE) / max(float(self.max_steps), 1.0)).clamp(0.0, 1.0)
+            obs = torch.cat((self.p, self.v, fuel_rem[:, None], time_rem[:, None]), -1)
+        else:
+            obs=torch.cat((self.p,self.v),-1)
         if self._observation is None:self._observation=obs.clone()
         else:self._observation.copy_(torch.where(mask[:,None],obs,self._observation))
 

@@ -39,7 +39,7 @@ TASKS = [
 ]
 TRAIN_SEEDS = [11, 22, 33, 44, 55]
 EVAL_SEEDS = [1011, 1022, 1033, 1044, 1055]
-METHODS = ["ppo_scratch", "bc_ppo", "residual_ppo"]
+METHODS = ["ppo_scratch", "bc_ppo", "bc_ppo_stable", "residual_ppo"]
 
 BC_RECIPE = dict(steps=512, epochs=100, batch_size=8192, lr=1e-3, fit_critic=True)
 # Tasks whose expert episode outlasts the shared 512-step BC horizon. Their

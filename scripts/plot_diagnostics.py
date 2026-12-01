@@ -349,21 +349,47 @@ def _run_baseline(task: str, env, variant: str | None, max_steps: int) -> dict:
 
 
 def _run_checkpoint(task: str, env, cfg: dict, ckpt_path: Path, max_steps: int) -> dict:
-    from algorithms.train_utils import RslVecEnv
+    """Load an rsl-rl 5.3 checkpoint (pure PPO or ResidualVecEnv) and roll out one episode."""
+    import copy
+    import tempfile
+    from algorithms.train_utils import RslVecEnv, build_cfg
+    from algorithms.baselines.baselines import build_baseline
+    from algorithms.residual.residual_env import ResidualVecEnv
     from rsl_rl.runners import OnPolicyRunner
 
-    train_cfg = dict(cfg.get("train_cfg") or {})
-    if "policy" in train_cfg and isinstance(train_cfg["policy"].get("init_noise_std"), list):
-        train_cfg["policy"] = dict(train_cfg["policy"])
-        train_cfg["policy"]["init_noise_std"] = 1.0
+    # Wrap with ResidualVecEnv if this checkpoint was trained with residual RL.
+    residual_cfg = cfg.get("residual")
+    if isinstance(residual_cfg, dict) and residual_cfg.get("enabled", True):
+        controller = build_baseline(
+            task, env, residual_cfg.get("variant"), design=residual_cfg.get("controller_design")
+        )
+        rho = residual_cfg.get("residual_rho", cfg.get("residual_rho", 0.05))
+        squash = residual_cfg.get("residual_squash", cfg.get("residual_squash", "tanh"))
+        env = ResidualVecEnv(
+            env,
+            controller,
+            residual_rho=rho if isinstance(rho, (list, tuple)) else float(rho),
+            residual_squash=squash,
+            task=task,
+        )
+
+    # Support both rsl-rl 5.3 top-level schema (`actor`/`critic`/`algorithm`) and legacy `train_cfg`.
+    if "actor" in cfg and "algorithm" in cfg:
+        train_cfg = copy.deepcopy(cfg)
+    elif isinstance(cfg.get("train_cfg"), dict) and "actor" in cfg["train_cfg"]:
+        train_cfg = copy.deepcopy(cfg["train_cfg"])
+    else:
+        train_cfg = build_cfg(task)
 
     vec_env = RslVecEnv(env)
-    runner = OnPolicyRunner(vec_env, train_cfg, log_dir=None, device=str(env.device))
-    runner.load(str(ckpt_path), load_optimizer=False)
-    policy = runner.get_inference_policy(device=str(env.device))
-    return _rollout_episode(
-        task, env, policy, None, f"RL ({ckpt_path.parent.name})", max_steps
-    )
+    with tempfile.TemporaryDirectory(prefix="diag_tb_") as tb_dir:
+        runner = OnPolicyRunner(vec_env, train_cfg, log_dir=tb_dir, device=str(env.device))
+        runner.load(str(ckpt_path), map_location=str(env.device))
+        runner.alg.actor.eval()
+        policy = runner.get_inference_policy(device=str(env.device))
+        return _rollout_episode(
+            task, env, policy, None, f"RL ({ckpt_path.parent.name})", max_steps
+        )
 
 
 # ---------------------------------------------------------------------------
