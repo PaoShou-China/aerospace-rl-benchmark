@@ -138,6 +138,167 @@ class _RunningObsNorm(nn.Module):
         return ((x - self.mean) / torch.sqrt(self.var + self.eps)).clamp(-self.clip, self.clip)
 
 
+# Per-task FlashSAC hyperparameter presets.
+# Each task's horizon, reward sparsity, action dimensionality, and dynamics
+# stiffness differ substantially, so sharing one global preset degrades
+# convergence (e.g. transfer/rendezvous need gamma=0.999, while 7-8 DoF
+# quadplane/rocket need lower target_entropy_scale and conservative lr).
+FLASHSAC_TASK_DEFAULTS: dict[str, dict[str, Any]] = {
+    "docking": {
+        "num_steps_per_env": 32,
+        "hidden_dim": 512,
+        "batch_size": 2048,
+        "utd": 2,
+        "gamma": 0.995,
+        "tau": 0.01,
+        "learning_rate": 5e-4,
+        "buffer_size": 500_000,
+        "obs_norm": True,
+        "init_alpha": 0.1,
+        "target_entropy_scale": 1.0,
+    },
+    "rendezvous": {
+        # 1000-step horizon + keep-out sphere: high gamma, larger replay buffer, gentler lr.
+        "num_steps_per_env": 32,
+        "hidden_dim": 512,
+        "batch_size": 2048,
+        "utd": 2,
+        "gamma": 0.999,
+        "tau": 0.005,
+        "learning_rate": 3e-4,
+        "buffer_size": 1_000_000,
+        "obs_norm": True,
+        "init_alpha": 0.05,
+        "target_entropy_scale": 1.0,
+    },
+    "satellite": {
+        # 27-D CMG attitude + singularity avoidance: smooth target updates.
+        "num_steps_per_env": 32,
+        "hidden_dim": 512,
+        "batch_size": 2048,
+        "utd": 2,
+        "gamma": 0.99,
+        "tau": 0.005,
+        "learning_rate": 3e-4,
+        "buffer_size": 500_000,
+        "obs_norm": True,
+        "init_alpha": 0.1,
+        "target_entropy_scale": 1.0,
+    },
+    "transfer": {
+        # 166-step sparse terminal orbital-element return: near-undiscounted gamma.
+        "num_steps_per_env": 32,
+        "hidden_dim": 512,
+        "batch_size": 1024,
+        "utd": 2,
+        "gamma": 0.999,
+        "tau": 0.005,
+        "learning_rate": 3e-4,
+        "buffer_size": 500_000,
+        "obs_norm": True,
+        "init_alpha": 0.1,
+        "target_entropy_scale": 1.0,
+    },
+    "quadx": {
+        # 40 Hz 4-DoF multirotor waypoints (800 steps).
+        "num_steps_per_env": 32,
+        "hidden_dim": 512,
+        "batch_size": 2048,
+        "utd": 2,
+        "gamma": 0.99,
+        "tau": 0.005,
+        "learning_rate": 3e-4,
+        "buffer_size": 500_000,
+        "obs_norm": True,
+        "init_alpha": 0.1,
+        "target_entropy_scale": 1.0,
+    },
+    "quadx_track": {
+        # 40 Hz target tracking with occlusion/obstacles (1200 steps).
+        "num_steps_per_env": 32,
+        "hidden_dim": 512,
+        "batch_size": 2048,
+        "utd": 2,
+        "gamma": 0.99,
+        "tau": 0.005,
+        "learning_rate": 3e-4,
+        "buffer_size": 500_000,
+        "obs_norm": True,
+        "init_alpha": 0.1,
+        "target_entropy_scale": 1.0,
+    },
+    "fixedwing": {
+        # 30 Hz long-horizon 3600-step fixed-wing flight: higher gamma & 1M buffer.
+        "num_steps_per_env": 32,
+        "hidden_dim": 512,
+        "batch_size": 2048,
+        "utd": 2,
+        "gamma": 0.995,
+        "tau": 0.005,
+        "learning_rate": 3e-4,
+        "buffer_size": 1_000_000,
+        "obs_norm": True,
+        "init_alpha": 0.1,
+        "target_entropy_scale": 1.0,
+    },
+    "quadplane": {
+        # 8-DoF hybrid VTOL: lower target_entropy_scale to avoid over-exploring 8 channels.
+        "num_steps_per_env": 32,
+        "hidden_dim": 512,
+        "batch_size": 2048,
+        "utd": 2,
+        "gamma": 0.99,
+        "tau": 0.005,
+        "learning_rate": 3e-4,
+        "buffer_size": 500_000,
+        "obs_norm": True,
+        "init_alpha": 0.1,
+        "target_entropy_scale": 0.75,
+    },
+    "rocket": {
+        # 7-DoF propulsive landing + 2s pad dwell: high gamma, low init_alpha.
+        "num_steps_per_env": 32,
+        "hidden_dim": 512,
+        "batch_size": 2048,
+        "utd": 2,
+        "gamma": 0.995,
+        "tau": 0.005,
+        "learning_rate": 3e-4,
+        "buffer_size": 500_000,
+        "obs_norm": True,
+        "init_alpha": 0.05,
+        "target_entropy_scale": 0.75,
+    },
+    "missile": {
+        # 60 Hz high-speed intercept: conservative init_alpha for stable fin/rate tracking.
+        "num_steps_per_env": 32,
+        "hidden_dim": 512,
+        "batch_size": 2048,
+        "utd": 2,
+        "gamma": 0.99,
+        "tau": 0.005,
+        "learning_rate": 3e-4,
+        "buffer_size": 500_000,
+        "obs_norm": True,
+        "init_alpha": 0.05,
+        "target_entropy_scale": 1.0,
+    },
+}
+
+
+def get_flashsac_task_cfg(task: str, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Return a FlashSAC `train_cfg` tailored to `task`, with optional overrides."""
+    base = dict(FLASHSAC_TASK_DEFAULTS.get(task, FLASHSAC_TASK_DEFAULTS["docking"]))
+    if overrides:
+        base.update({k: v for k, v in overrides.items() if v is not None})
+    num_steps = int(base.pop("num_steps_per_env", 32))
+    return {
+        "algo": "flash_sac",
+        "num_steps_per_env": num_steps,
+        "algorithm": base,
+    }
+
+
 class FlashSACRunner:
     """Drop-in `OnPolicyRunner`-compatible runner for FlashSAC on `RslVecEnv`."""
 

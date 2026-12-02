@@ -109,7 +109,7 @@ def main() -> None:
                     algo="flash_sac",
                     env_kwargs=env_kw,
                     num_steps_per_env=args.num_steps_per_env,
-                    batch_size=256 if args.smoke_test else 2048,
+                    **({"batch_size": 256} if args.smoke_test else {}),
                 )
                 train_dt = time.perf_counter() - t0
                 total_wall += train_dt
