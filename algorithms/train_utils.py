@@ -463,12 +463,14 @@ def run_training(
             "num_steps_per_env": steps_per_iter,
             "algorithm": {
                 "hidden_dim": int(algo_overrides.pop("hidden_dim", 512)),
-                "batch_size": int(algo_overrides.pop("batch_size", 1024)),
-                "utd": int(algo_overrides.pop("utd", 4)),
-                "gamma": float(algo_overrides.pop("gamma", 0.99)),
-                "tau": float(algo_overrides.pop("tau", 0.005)),
-                "learning_rate": float(algo_overrides.pop("learning_rate", 3e-4)),
+                "batch_size": int(algo_overrides.pop("batch_size", 2048)),
+                "utd": int(algo_overrides.pop("utd", 2)),
+                "gamma": float(algo_overrides.pop("gamma", 0.995)),
+                "tau": float(algo_overrides.pop("tau", 0.01)),
+                "learning_rate": float(algo_overrides.pop("learning_rate", 5e-4)),
                 "buffer_size": int(algo_overrides.pop("buffer_size", 500_000)),
+                "obs_norm": bool(algo_overrides.pop("obs_norm", True)),
+                "init_alpha": float(algo_overrides.pop("init_alpha", 0.1)),
             },
         }
         runner = FlashSACRunner(

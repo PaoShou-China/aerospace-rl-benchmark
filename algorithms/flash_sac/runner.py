@@ -109,6 +109,35 @@ class _TwinCritic(nn.Module):
         return self.q1(x), self.q2(x)
 
 
+class _RunningObsNorm(nn.Module):
+    """Running mean/std observation normalizer (mirrors rsl-rl EmpiricalNormalization)."""
+
+    def __init__(self, obs_dim: int, eps: float = 1e-6, clip: float = 10.0):
+        super().__init__()
+        self.register_buffer("mean", torch.zeros(obs_dim, dtype=torch.float32))
+        self.register_buffer("var", torch.ones(obs_dim, dtype=torch.float32))
+        self.register_buffer("count", torch.tensor(1e-4, dtype=torch.float32))
+        self.eps = eps
+        self.clip = clip
+
+    @torch.no_grad()
+    def update(self, x: torch.Tensor) -> None:
+        b_mean = x.mean(dim=0)
+        b_var = x.var(dim=0, unbiased=False)
+        b_count = float(x.shape[0])
+        delta = b_mean - self.mean
+        tot = self.count + b_count
+        self.mean.add_(delta * (b_count / tot))
+        m_a = self.var * self.count
+        m_b = b_var * b_count
+        m2 = m_a + m_b + delta.square() * (self.count * b_count / tot)
+        self.var.copy_(m2 / tot)
+        self.count.copy_(tot)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return ((x - self.mean) / torch.sqrt(self.var + self.eps)).clamp(-self.clip, self.clip)
+
+
 class FlashSACRunner:
     """Drop-in `OnPolicyRunner`-compatible runner for FlashSAC on `RslVecEnv`."""
 
@@ -125,25 +154,29 @@ class FlashSACRunner:
         self.act_dim = int(env.num_actions)
         self.num_envs = int(env.num_envs)
 
-        # Read FlashSAC hyperparameters from train_cfg["algorithm"] with safe defaults.
+        # Read FlashSAC hyperparameters from train_cfg["algorithm"] (tuned defaults).
         alg_cfg = dict(self.cfg.get("algorithm") or {})
         self.num_steps_per_env = int(self.cfg.get("num_steps_per_env", 32))
         self.hidden = int(alg_cfg.get("hidden_dim", 512))
-        self.batch_size = int(alg_cfg.get("batch_size", 1024))
-        self.utd = int(alg_cfg.get("utd", 4))
-        self.gamma = float(alg_cfg.get("gamma", 0.99))
-        self.tau = float(alg_cfg.get("tau", 0.005))
-        self.lr = float(alg_cfg.get("learning_rate", 3e-4))
+        self.batch_size = int(alg_cfg.get("batch_size", 2048))
+        self.utd = int(alg_cfg.get("utd", 2))
+        self.gamma = float(alg_cfg.get("gamma", 0.995))
+        self.tau = float(alg_cfg.get("tau", 0.01))
+        self.lr = float(alg_cfg.get("learning_rate", 5e-4))
         self.buffer_size = int(alg_cfg.get("buffer_size", 500_000))
+        self.use_obs_norm = bool(alg_cfg.get("obs_norm", True))
+        init_alpha = float(alg_cfg.get("init_alpha", 0.1))
+        ent_scale = float(alg_cfg.get("target_entropy_scale", 1.0))
 
+        self.obs_norm = _RunningObsNorm(self.obs_dim).to(self.device) if self.use_obs_norm else None
         self.actor = _SquashedGaussianActor(self.obs_dim, self.act_dim, self.hidden).to(self.device)
         self.critic = _TwinCritic(self.obs_dim, self.act_dim, self.hidden).to(self.device)
         self.critic_tgt = copy.deepcopy(self.critic)
         self.actor_opt = torch.optim.Adam(self.actor.parameters(), lr=self.lr)
         self.critic_opt = torch.optim.Adam(self.critic.parameters(), lr=self.lr)
-        self.log_alpha = torch.zeros(1, device=self.device, requires_grad=True)
+        self.log_alpha = torch.full((1,), float(torch.log(torch.tensor(init_alpha))), device=self.device, requires_grad=True)
         self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=self.lr)
-        self.target_entropy = -float(self.act_dim)
+        self.target_entropy = -ent_scale * float(self.act_dim)
         self.buf = _GPUReplayBuffer(self.buffer_size, self.obs_dim, self.act_dim, self.device)
         # Duck-type compatibility with OnPolicyRunner (`runner.alg.actor` / `runner.alg.update`).
         self.alg = self
@@ -155,6 +188,9 @@ class FlashSACRunner:
     def _unwrap(self, td: Any) -> torch.Tensor:
         return (td["policy"] if hasattr(td, "keys") else td).to(self.device, dtype=torch.float32)
 
+    def _norm(self, x: torch.Tensor) -> torch.Tensor:
+        return self.obs_norm(x) if self.obs_norm is not None else x
+
     def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False) -> None:
         """Run `num_learning_iterations` outer rollout+update iterations on `RslVecEnv`."""
         self.actor.train()
@@ -163,13 +199,15 @@ class FlashSACRunner:
 
         for _ in range(int(num_learning_iterations)):
             for _ in range(self.num_steps_per_env):
+                if self.obs_norm is not None:
+                    self.obs_norm.update(obs)
                 with torch.no_grad():
                     if self.buf.size < self.batch_size:
                         act = torch.empty((self.num_envs, self.act_dim), device=self.device).uniform_(
                             -1.0, 1.0
                         )
                     else:
-                        act, _ = self.actor.sample(obs)
+                        act, _ = self.actor.sample(self._norm(obs))
 
                 next_td, rew, dones, extras = self.env.step(act)
                 next_obs = self._unwrap(next_td)
@@ -187,6 +225,8 @@ class FlashSACRunner:
 
                 for _ in range(self.utd):
                     b_obs, b_act, b_rew, b_next, b_term = self.buf.sample(self.batch_size)
+                    b_obs = self._norm(b_obs)
+                    b_next = self._norm(b_next)
                     with torch.no_grad():
                         n_act, n_lp = self.actor.sample(b_next)
                         q1_t, q2_t = self.critic_tgt(b_next, n_act)
@@ -228,6 +268,7 @@ class FlashSACRunner:
             "actor": self.actor.state_dict(),
             "critic": self.critic.state_dict(),
             "critic_tgt": self.critic_tgt.state_dict(),
+            "obs_norm": self.obs_norm.state_dict() if self.obs_norm is not None else None,
             "log_alpha": self.log_alpha.detach().cpu(),
             "iter": self.current_learning_iteration,
             "infos": infos,
@@ -241,6 +282,8 @@ class FlashSACRunner:
         self.actor.load_state_dict(data["actor"])
         self.critic.load_state_dict(data["critic"])
         self.critic_tgt.load_state_dict(data["critic_tgt"])
+        if self.obs_norm is not None and data.get("obs_norm") is not None:
+            self.obs_norm.load_state_dict(data["obs_norm"])
         with torch.no_grad():
             self.log_alpha.copy_(data["log_alpha"].to(self.device))
         self.current_learning_iteration = int(data.get("iter", 0))
@@ -249,11 +292,15 @@ class FlashSACRunner:
     def get_inference_policy(self, device: str | None = None):
         dev = torch.device(device) if device is not None else self.device
         self.actor.to(dev).eval()
+        if self.obs_norm is not None:
+            self.obs_norm.to(dev).eval()
 
         def _policy(obs_td: Any) -> torch.Tensor:
             obs = (obs_td["policy"] if hasattr(obs_td, "keys") else obs_td).to(
                 dev, dtype=torch.float32
             )
+            if self.obs_norm is not None:
+                obs = self.obs_norm(obs)
             return self.actor.deterministic(obs)
 
         return _policy
