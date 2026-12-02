@@ -158,7 +158,7 @@ FLASHSAC_TASK_DEFAULTS: dict[str, dict[str, Any]] = {
         "target_entropy_scale": 1.0,
     },
     "rendezvous": {
-        # 1000-step horizon + keep-out sphere: high gamma, larger replay buffer, gentler lr.
+        # Sweep winner: balanced (lowest keep-out violation 6.2% vs 43.8% high_utd).
         "num_steps_per_env": 32,
         "hidden_dim": 512,
         "batch_size": 2048,
@@ -168,11 +168,11 @@ FLASHSAC_TASK_DEFAULTS: dict[str, dict[str, Any]] = {
         "learning_rate": 3e-4,
         "buffer_size": 1_000_000,
         "obs_norm": True,
-        "init_alpha": 0.05,
+        "init_alpha": 0.10,
         "target_entropy_scale": 1.0,
     },
     "satellite": {
-        # 27-D CMG attitude + singularity avoidance: smooth target updates.
+        # Sweep winner: balanced (only arm reaching 4.7% SR in 30 updates, 0% viol).
         "num_steps_per_env": 32,
         "hidden_dim": 512,
         "batch_size": 2048,
@@ -182,39 +182,39 @@ FLASHSAC_TASK_DEFAULTS: dict[str, dict[str, Any]] = {
         "learning_rate": 3e-4,
         "buffer_size": 500_000,
         "obs_norm": True,
-        "init_alpha": 0.1,
+        "init_alpha": 0.10,
         "target_entropy_scale": 1.0,
     },
     "transfer": {
-        # 166-step sparse terminal orbital-element return: near-undiscounted gamma.
+        # Sweep winner: high_utd (100% SR, highest terminal orbital-element return +0.19).
         "num_steps_per_env": 32,
         "hidden_dim": 512,
         "batch_size": 1024,
-        "utd": 2,
+        "utd": 4,
         "gamma": 0.999,
-        "tau": 0.005,
+        "tau": 0.010,
         "learning_rate": 3e-4,
         "buffer_size": 500_000,
         "obs_norm": True,
-        "init_alpha": 0.1,
+        "init_alpha": 0.10,
         "target_entropy_scale": 1.0,
     },
     "quadx": {
-        # 40 Hz 4-DoF multirotor waypoints (800 steps).
+        # Sweep winner: high_utd (best return -9.00, lowest crash rate 93.8%).
         "num_steps_per_env": 32,
         "hidden_dim": 512,
         "batch_size": 2048,
-        "utd": 2,
+        "utd": 4,
         "gamma": 0.99,
-        "tau": 0.005,
+        "tau": 0.010,
         "learning_rate": 3e-4,
         "buffer_size": 500_000,
         "obs_norm": True,
-        "init_alpha": 0.1,
+        "init_alpha": 0.10,
         "target_entropy_scale": 1.0,
     },
     "quadx_track": {
-        # 40 Hz target tracking with occlusion/obstacles (1200 steps).
+        # Sweep winner: balanced (best return -9.83 vs -16.61 high_utd).
         "num_steps_per_env": 32,
         "hidden_dim": 512,
         "batch_size": 2048,
@@ -224,63 +224,63 @@ FLASHSAC_TASK_DEFAULTS: dict[str, dict[str, Any]] = {
         "learning_rate": 3e-4,
         "buffer_size": 500_000,
         "obs_norm": True,
-        "init_alpha": 0.1,
+        "init_alpha": 0.10,
         "target_entropy_scale": 1.0,
     },
     "fixedwing": {
-        # 30 Hz long-horizon 3600-step fixed-wing flight: higher gamma & 1M buffer.
+        # Sweep winner: high_utd (best return -23.14 vs -57.93 balanced).
         "num_steps_per_env": 32,
         "hidden_dim": 512,
         "batch_size": 2048,
-        "utd": 2,
+        "utd": 4,
         "gamma": 0.995,
-        "tau": 0.005,
+        "tau": 0.010,
         "learning_rate": 3e-4,
         "buffer_size": 1_000_000,
         "obs_norm": True,
-        "init_alpha": 0.1,
+        "init_alpha": 0.10,
         "target_entropy_scale": 1.0,
     },
     "quadplane": {
-        # 8-DoF hybrid VTOL: lower target_entropy_scale to avoid over-exploring 8 channels.
+        # Sweep winner: high_utd (best return -20.74, lowest violation 98.4%).
         "num_steps_per_env": 32,
         "hidden_dim": 512,
         "batch_size": 2048,
-        "utd": 2,
+        "utd": 4,
         "gamma": 0.99,
-        "tau": 0.005,
+        "tau": 0.010,
         "learning_rate": 3e-4,
         "buffer_size": 500_000,
         "obs_norm": True,
-        "init_alpha": 0.1,
-        "target_entropy_scale": 0.75,
+        "init_alpha": 0.10,
+        "target_entropy_scale": 1.0,
     },
     "rocket": {
-        # 7-DoF propulsive landing + 2s pad dwell: high gamma, low init_alpha.
+        # Sweep winner: fast_lr (best return -1577.52 vs -2064.89 low_ent).
         "num_steps_per_env": 32,
         "hidden_dim": 512,
         "batch_size": 2048,
         "utd": 2,
         "gamma": 0.995,
-        "tau": 0.005,
-        "learning_rate": 3e-4,
+        "tau": 0.010,
+        "learning_rate": 5e-4,
         "buffer_size": 500_000,
         "obs_norm": True,
-        "init_alpha": 0.05,
-        "target_entropy_scale": 0.75,
+        "init_alpha": 0.10,
+        "target_entropy_scale": 1.0,
     },
     "missile": {
-        # 60 Hz high-speed intercept: conservative init_alpha for stable fin/rate tracking.
+        # Sweep winner: fast_lr (1.6% SR, positive return +1.40 in 15 updates).
         "num_steps_per_env": 32,
         "hidden_dim": 512,
         "batch_size": 2048,
         "utd": 2,
         "gamma": 0.99,
-        "tau": 0.005,
-        "learning_rate": 3e-4,
+        "tau": 0.010,
+        "learning_rate": 5e-4,
         "buffer_size": 500_000,
         "obs_norm": True,
-        "init_alpha": 0.05,
+        "init_alpha": 0.10,
         "target_entropy_scale": 1.0,
     },
 }
