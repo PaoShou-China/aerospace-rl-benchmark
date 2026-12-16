@@ -13,8 +13,7 @@ Description
         xddot = 3 n^2 x + 2 n ydot + Fx / m
         yddot = -2 n xdot + Fy / m
         zddot = -n^2 z + Fz / m
-    integrated with the paper's symplectic Euler scheme at dt = 1 s
-    (Algorithm 1). At reset the initial position is a uniform sphere
+    integrated using RK4 at dt = 1 s by default. At reset the initial position is a uniform sphere
     direction scaled by the task's separation range and the initial
     velocity an independent uniform direction scaled to the task's
     |v0| bound. Fully tensorized: all replicas advance on one device,
@@ -22,7 +21,7 @@ Description
 
     Docking (SpaceDockingEnv)
         Final approach from 60-120 m separation with |v0| <= 0.5 m/s.
-        Success: range < 1 m and closing speed < 0.1 m/s. Failure: range
+        Success: range < 1 m and relative speed < 0.1 m/s. Failure: range
         > 200 m. Episode limit 500 steps (~8.3 min).
     Rendezvous (SpaceRendezvousEnv)
         Medium-range approach from 1000-1500 m with |v0| <= 1 m/s to a
@@ -33,9 +32,8 @@ Description
 Action Space (3,)
     Thrust-direction commands in [-1, 1]^3, scaled to the 10 N per-axis
     RCS limit; the propellant budget bounds total impulse, though a full
-    three-axis burn sustained for an entire episode consumes only ~2.9 kg
-    (docking) / ~5.9 kg (rendezvous), so range and keep-out violations
-    are the binding failure modes.
+    three-axis burn sustained for an entire episode consumes ~2.9 kg
+    (docking) / ~5.9 kg (rendezvous), so the budget can bind.
 
 Observation Space (6,)
     float32, unbounded raw state, 'policy' TensorDict group:
@@ -54,10 +52,14 @@ Reward
     retreating pays -, and round trips net 0 (the paper's Eq. 4/5 dense
     shaping made early failure cheaper than a careful approach and is
     not used). Success pays a one-time terminal bonus (+100 docking,
-    +20 rendezvous); any other violation costs a one-time terminal
-    penalty (-100 docking, -20 rendezvous) instead of a per-step fee.
+    +100 rendezvous); any other violation costs a one-time terminal
+    penalty (-100 docking, -100 rendezvous) instead of a per-step fee.
 
 Episode End
+    Both tasks assess three-axis translation only. No attitude alignment or
+    mechanical capture is inferred. hold_seconds defaults to 0 (one sample).
+    Positive windows require uninterrupted valid post-step samples.
+    Hull contact and resource violations override success.
     Success (truncation): the goal is met with no violation -- docking
     range < 1 m & speed < 0.1 m/s; rendezvous range < 10 m & speed
     < 0.5 m/s. A violation on the same step overrides success.
@@ -80,8 +82,7 @@ References
     - Supreeth, H. S. G. & Mehta, "SpaceGym: A Gymnasium-Based Benchmark
       for Deep Reinforcement Learning in Spacecraft Proximity
       Operations", CVPR 2026 Workshop on AI4Space (CC BY 4.0) --
-      dynamics, task table and reward weights; reproduced from the
-      paper's Section 3 as no public reference implementation exists.
+      dynamics, task table and reward weights; adapted by the project.
     - Clohessy, W. H. & Wiltshire, R. S. (1960). "Terminal Guidance
       System for Satellite Rendezvous", Journal of the Aerospace
       Sciences, 27(9), 653-658 -- the linearized relative-motion model.

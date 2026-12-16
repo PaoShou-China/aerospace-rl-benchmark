@@ -35,6 +35,7 @@ import math
 
 import numpy as np
 import torch
+from algorithms.baselines.transfer_budget import TransferBudget
 from scipy.linalg import logm
 
 from algorithms.dtypes import COMPUTE_DTYPE
@@ -239,7 +240,9 @@ class TransferEdelbaumBaseline(Baseline):
        scored J gain net of propellant is negative -- including mid-course and
        retrograde burns this law never commands.
 
-    Tuning: RP_TARGET_RAISE = 4 km and the 60 deg half-arc were fixed from the
+    Transfer-v2 uses the same perigee reference and propellant cap as Gauss
+    and Q-law. The independent circular-speed delta-v schedule remains.
+    Historical settings (legacy=True): RP_TARGET_RAISE = 4 km and the 60 deg half-arc were fixed from the
     task's first-order Gauss rates (apogee-arc transverse burn: drp ~ +163 m
     per saturated step at nu = pi, propellant cost 20 dm ~ 0.08 km-equivalent
     for the whole budget) and frozen; no seed sweep.  Interface: obs
@@ -252,12 +255,14 @@ class TransferEdelbaumBaseline(Baseline):
     RP_TARGET_RAISE = 4000.0  # perigee reference raise above rp0 [m]
     APOGEE_HALF_ARC_DEG = 60.0  # open-loop burn arc half-width about apogee
 
-    def __init__(self, env, design=None):
+    def __init__(self, env, design=None, *, legacy=False):
         super().__init__(env, design)
         self.mu, self.dt = env.mu, env.dt
         self.f_max = self._design_scalar("f_max", env.f_max)
         self.isp = self._design_scalar("isp", env.isp)
         self.g0 = self._design_scalar("g0", env.g0)
+        self.budget = TransferBudget(self, env, legacy)
+        self.raise_m = self.RP_TARGET_RAISE if legacy else self.budget.raise_m
         self.arc_cos = -math.cos(math.radians(self.APOGEE_HALF_ARC_DEG))
         self.dv_used = torch.zeros(env.num_envs, device=self.device, dtype=COMPUTE_DTYPE)
         # per-replica latched initial perigee/apogee, computed from the
@@ -266,13 +271,14 @@ class TransferEdelbaumBaseline(Baseline):
         self.ra0 = torch.zeros(env.num_envs, device=self.device, dtype=COMPUTE_DTYPE)
 
     def reset_idx(self, mask):
+        self.budget.reset_idx(mask)
         self.dv_used.masked_fill_(mask, 0.0)
         self.rp0.masked_fill_(mask, 0.0)
         self.ra0.masked_fill_(mask, 0.0)
 
     @torch.no_grad()
     def actions(self, obs):
-        o = _vec(obs).to(COMPUTE_DTYPE)
+        o = self.budget.physical_observation(_vec(obs).to(COMPUTE_DTYPE))
         r, v, m = o[:, 1:4], o[:, 4:7], o[:, 7:8]
         rm = r.norm(dim=-1, keepdim=True).clamp_min(1e-9)
         hvec = torch.linalg.cross(r, v, dim=-1)
@@ -288,17 +294,11 @@ class TransferEdelbaumBaseline(Baseline):
         # We compute rp0/ra0 from the obs itself (no env side-channel):
         #   a = 1/(2/r - v^2/mu),   e = |(v x h)/mu - r/r|,
         #   rp0 = a(1 - e),   ra0 = a(1 + e)
-        fresh = self.dv_used == 0
-        if fresh.any():
-            rm0 = r[fresh].norm(dim=-1, keepdim=True).clamp_min(1e-9)
-            hvec0 = torch.linalg.cross(r[fresh], v[fresh], dim=-1)
-            a0 = 1.0 / (2.0 / rm0 - (v[fresh] * v[fresh]).sum(-1, keepdim=True) / self.mu)
-            evec0 = torch.linalg.cross(v[fresh], hvec0, dim=-1) / self.mu - r[fresh] / rm0
-            e0 = evec0.norm(dim=-1, keepdim=True)
-            self.rp0[fresh] = (a0 * (1.0 - e0)).squeeze(-1)
-            self.ra0[fresh] = (a0 * (1.0 + e0)).squeeze(-1)
+        fresh = self.rp0 == 0
+        self.rp0.copy_(torch.where(fresh, (a * (1-e)).squeeze(-1), self.rp0))
+        self.ra0.copy_(torch.where(fresh, (a * (1+e)).squeeze(-1), self.ra0))
 
-        rp_t = self.rp0 + self.RP_TARGET_RAISE
+        rp_t = self.rp0 + self.raise_m
         a0_t = 0.5 * (self.rp0 + self.ra0)
         a1_t = 0.5 * (rp_t + self.ra0)
         dv_budget = (torch.sqrt(self.mu / a0_t) - torch.sqrt(self.mu / a1_t)).abs()  # (n,)
@@ -310,7 +310,8 @@ class TransferEdelbaumBaseline(Baseline):
         burn = budget_left & below & in_arc
         vhat = v / v.norm(dim=-1, keepdim=True).clamp_min(1e-9)
         u = torch.where(burn, vhat, torch.zeros_like(vhat))
-        # realized Delta-v accounting (exact for this plant: |u| = 1 burns)
+        u = self.budget.cap(o, u)
+        # Integrate commanded Delta-v using the nominal design model.
         self.dv_used += self.f_max * u.norm(dim=-1) * self.dt / m.squeeze(-1)
         return u.to(torch.float32)
 
@@ -318,7 +319,8 @@ class TransferEdelbaumBaseline(Baseline):
         return {
             "name": self.name,
             "law": "Edelbaum budgeted tangential",
-            "rp_target_raise_m": self.RP_TARGET_RAISE,
+            **self.budget.config(),
+            "rp_target_raise_m": self.raise_m,
             "apogee_half_arc_deg": self.APOGEE_HALF_ARC_DEG,
             "thrust_direction": "local velocity (world frame)",
             "decision_variable": "open-loop Delta-v budget (no per-step scoring)",

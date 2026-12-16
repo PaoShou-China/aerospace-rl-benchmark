@@ -74,7 +74,8 @@ def collect_expert_dataset(env, *, steps=None, episodes_per_replica=2,
     if performance:
         from algorithms.warmstart.performance import prepare_collection
         prepare_collection(env)
-    ctrl = controller or env.conventional_controller(env)
+    from algorithms.controller_inputs import nominal_inputs, policy_only
+    ctrl = controller or env.conventional_controller(nominal_inputs(env))
     if steps is not None and max_steps is not None:
         max_steps = int(steps)
     n_env, num_actions = int(env.num_envs), int(env.num_actions)
@@ -109,7 +110,7 @@ def collect_expert_dataset(env, *, steps=None, episodes_per_replica=2,
     start_wall = time.perf_counter()
     checked = False
     for t in range(T_cap):
-        expert = ctrl.actions(obs)
+        expert = ctrl.actions(policy_only(obs))
         expert = expert.to(torch.float32)
         if expert.shape != (n_env, num_actions):
             raise ValueError(f'expert action shape {tuple(expert.shape)} != ({n_env}, {num_actions})')

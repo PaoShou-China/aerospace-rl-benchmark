@@ -240,7 +240,8 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
     bounds_radius = BOUNDS_RADIUS
 
     def __init__(self, num_envs=64, backend="cpu", seed=7, residual=False,
-                 param_mismatch=None, domain_randomize=None, warmup_iterations=None):
+                 param_mismatch=None, domain_randomize=False, warmup_iterations=None,
+                 max_dropout_s=None):
         """Initialize the QuadX tracking environment.
 
         Construct the Genesis-backed quadrotor plant at 40 Hz agent / 120 Hz
@@ -273,6 +274,10 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         self.max_episode_length = self.max_steps + 2
         self.num_actions = 4
         self.dt = 1.0 / self.agent_hz
+        if max_dropout_s is not None and (not math.isfinite(max_dropout_s) or max_dropout_s < 0):
+            raise ValueError("max_dropout_s must be finite and nonnegative")
+        self.max_dropout_steps = (None if max_dropout_s is None
+                                  else math.floor(max_dropout_s * self.agent_hz + 1e-9))
         self.action_low = torch.tensor(
             [-math.pi, -math.pi, -math.pi, 0.0], device=self.device, dtype=COMPUTE_DTYPE
         )
@@ -332,6 +337,11 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         self.ep_dropout = zeros(num_envs)
         self.ep_max_dropout = zeros(num_envs)
         self.ep_ref_err = zeros(num_envs)
+        self.ep_full_sq = zeros(num_envs)
+        self.ep_slant_range = zeros(num_envs)
+        self.ep_off_nadir = zeros(num_envs)
+        self.ep_recoveries = zeros(num_envs)
+        self.ep_recovery_steps = zeros(num_envs)
         self.ep_visible_steps = zeros(num_envs)
         self.ep_path = zeros(num_envs)
         self.ep_fov_loss = zeros(num_envs)
@@ -343,6 +353,13 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
             "lost_seconds",
             "max_dropout_seconds",
             "track_error",
+            "full_track_rmse_m",
+            "mean_target_range_m",
+            "mean_off_nadir_deg",
+            "recoveries",
+            "recovered_dropout_seconds",
+            "unrecovered_dropout",
+            "no_visible_samples",
             "flight_distance",
             "collisions",
             "out_of_bounds",
@@ -351,11 +368,17 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
             "range_loss_steps",
             "occlusion_steps",
         )
-        self.completed_metrics = {k: torch.zeros((), device=d, dtype=COMPUTE_DTYPE) for k in keys}
+        self.completed_metrics = {k: zeros(num_envs) for k in keys}
 
         self._seed = seed
         self.extras = dict()
         self.cfg = dict(self.task_cfg)
+        self.cfg["max_dropout_s"] = max_dropout_s
+        self.cfg["visibility_geometry"] = dict(
+            half_angle_deg=FOV_HALF_DEG, min_range_m=SENSOR_RANGE_MIN,
+            max_range_m=SENSOR_RANGE_MAX, visible_fraction=SUCCESS_VISIBLE_FRACTION,
+            camera="world_nadir", occluders=OCCLUDERS,
+        )
         self.controller_design = {}
         apply_static_perturbation(self, param_mismatch)
         self._dr_counter = 0
@@ -535,28 +558,35 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         if done_any:
             n = done.sum().clamp_min(1)
             steps = self.count[done].to(COMPUTE_DTYPE).clamp_min(1)
-            self.completed_metrics["visible_fraction"] += (self.ep_visible[done] / steps).sum()
-            self.completed_metrics["lost_seconds"] += (self.ep_invisible[done] * self.dt).sum()
-            self.completed_metrics["max_dropout_seconds"] += self.ep_max_dropout[done].sum()
-            self.completed_metrics["track_error"] += (
-                self.ep_ref_err[done] / self.ep_visible_steps[done].clamp_min(1)
-            ).sum()
-            self.completed_metrics["flight_distance"] += self.ep_path[done].sum()
-            self.completed_metrics["collisions"] += (done & self.collision).to(COMPUTE_DTYPE).sum()
-            self.completed_metrics["out_of_bounds"] += (
-                (done & self.out_of_bounds).to(COMPUTE_DTYPE).sum()
+            lengths = self.count.to(COMPUTE_DTYPE).clamp_min(1)
+            values = dict(
+                visible_fraction=self.ep_visible / lengths,
+                lost_seconds=self.ep_invisible * self.dt,
+                max_dropout_seconds=self.ep_max_dropout * self.dt,
+                track_error=self.ep_ref_err / self.ep_visible_steps.clamp_min(1),
+                full_track_rmse_m=(self.ep_full_sq / lengths).sqrt(),
+                mean_target_range_m=self.ep_slant_range / lengths,
+                mean_off_nadir_deg=(self.ep_off_nadir / lengths).rad2deg(),
+                recoveries=self.ep_recoveries,
+                recovered_dropout_seconds=self.ep_recovery_steps * self.dt,
+                unrecovered_dropout=self.ep_dropout > 0,
+                no_visible_samples=self.ep_visible_steps == 0,
+                flight_distance=self.ep_path,
+                collisions=self.collision,
+                out_of_bounds=self.out_of_bounds,
+                timeouts=self.truncated & ~self.complete,
+                fov_loss_steps=self.ep_fov_loss,
+                range_loss_steps=self.ep_range_loss,
+                occlusion_steps=self.ep_occlusion,
             )
-            self.completed_metrics["timeouts"] += (
-                (done & self.truncated & ~self.complete).to(COMPUTE_DTYPE).sum()
-            )
-            self.completed_metrics["fov_loss_steps"] += self.ep_fov_loss[done].sum()
-            self.completed_metrics["range_loss_steps"] += self.ep_range_loss[done].sum()
-            self.completed_metrics["occlusion_steps"] += self.ep_occlusion[done].sum()
+            for key, value in values.items():
+                self.completed_metrics[key].add_(torch.where(done, value, 0.0))
             self.extras["episode"] = {
                 "success_rate": (done & self.complete).to(COMPUTE_DTYPE).sum() / n,
                 "visible_fraction": (self.ep_visible[done] / steps).mean(),
                 "lost_seconds": (self.ep_invisible[done] * self.dt).mean(),
-                "max_dropout_seconds": self.ep_max_dropout[done].mean(),
+                "max_dropout_seconds": self.ep_max_dropout[done].mean() * self.dt,
+                "full_track_rmse_m": values["full_track_rmse_m"][done].mean(),
                 "track_error": (
                     self.ep_ref_err[done] / self.ep_visible_steps[done].clamp_min(1)
                 ).mean(),
@@ -646,10 +676,20 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         # per-episode metric accumulation (surviving steps only)
         self.ep_visible += vis_eff.to(COMPUTE_DTYPE)
         self.ep_invisible += (alive & ~vis_eff).to(COMPUTE_DTYPE)
+        # Truth-based diagnostics never feed observations or rewards. Count
+        # missed frames in whole ticks to avoid dropout threshold drift.
+        self.ep_full_sq += torch.where(self._active0, ref_err.square(), 0.0)
+        separation = p - self.target_pos
+        angle = torch.atan2(separation[:, :2].norm(dim=-1), separation[:, 2])
+        self.ep_slant_range += torch.where(self._active0, separation.norm(dim=-1), 0.0)
+        self.ep_off_nadir += torch.where(self._active0, angle, 0.0)
+        recovered = vis_eff & (self.ep_dropout > 0)
+        self.ep_recoveries += recovered.to(COMPUTE_DTYPE)
+        self.ep_recovery_steps += torch.where(recovered, self.ep_dropout, 0.0)
         self.ep_dropout.copy_(
             torch.where(
                 alive,
-                torch.where(vis_eff, torch.zeros_like(self.ep_dropout), self.ep_dropout + self.dt),
+                torch.where(vis_eff, torch.zeros_like(self.ep_dropout), self.ep_dropout + 1),
                 self.ep_dropout,
             )
         )
@@ -671,7 +711,10 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
 
         # success = full visible-time fraction at the natural time limit, no crash
         vis_frac = self.ep_visible / self.count.to(COMPUTE_DTYPE).clamp_min(1)
-        self.complete |= timeout & (vis_frac >= SUCCESS_VISIBLE_FRACTION)
+        passed = timeout & (vis_frac >= SUCCESS_VISIBLE_FRACTION)
+        if self.max_dropout_steps is not None:
+            passed = passed & (self.ep_max_dropout <= self.max_dropout_steps)
+        self.complete |= passed
 
         done = self.terminated | self.truncated
         self.rew_buf.copy_(self.reward)
@@ -815,6 +858,11 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         self.ep_dropout.masked_fill_(mask, 0.0)
         self.ep_max_dropout.masked_fill_(mask, 0.0)
         self.ep_ref_err.masked_fill_(mask, 0.0)
+        self.ep_full_sq.masked_fill_(mask, 0.0)
+        self.ep_slant_range.masked_fill_(mask, 0.0)
+        self.ep_off_nadir.masked_fill_(mask, 0.0)
+        self.ep_recoveries.masked_fill_(mask, 0.0)
+        self.ep_recovery_steps.masked_fill_(mask, 0.0)
         self.ep_visible_steps.masked_fill_(mask, 0.0)
         self.ep_path.masked_fill_(mask, 0.0)
         self.ep_fov_loss.masked_fill_(mask, 0.0)

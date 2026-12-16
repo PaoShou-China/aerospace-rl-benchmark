@@ -39,7 +39,7 @@ class ProtocolTests(unittest.TestCase):
         for _ in range(80):
             m.update(good, zero, zero, torch.zeros(2), ~good)
         speed = zero.clone()
-        speed[0, 0] = 0.02
+        speed[0, 0] = 0.1
         contact = good.clone()
         contact[1] = False
         m.update(contact, speed, zero, torch.zeros(2), ~good)

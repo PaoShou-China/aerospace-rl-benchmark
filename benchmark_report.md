@@ -1,3 +1,5 @@
+> **2026-12-16 validation revision** · [Current protocol and reproduction guide](docs/validation-v2.md). Earlier scores are historical. The archived scaled 512/512 score does not apply to full-scale v1. Re-evaluate transfer, attitude hold and other revised tasks before comparison.
+
 # AerospaceRL Benchmark Technical Report
 
 **English** · [简体中文](benchmark_report.zh-CN.md)

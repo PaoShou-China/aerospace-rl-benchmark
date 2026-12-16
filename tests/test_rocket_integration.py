@@ -17,7 +17,7 @@ class RocketIntegrationTests(unittest.TestCase):
             for _ in range(4):
                 obs, _, _, _, _ = env.step(action)
             self.assertTrue(torch.isfinite(obs["policy"]).all())
-            self.assertEqual(env.cfg["benchmark"]["version"], "v2")
+            self.assertEqual(env.cfg["benchmark"]["version"], "v1")
         finally:
             env.close()
         env = RocketLandingEnv(2, "cpu", 23000007, variation="shifted", dryden=0.3)

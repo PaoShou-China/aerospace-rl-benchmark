@@ -187,3 +187,7 @@ available in git history.
   `env_kwargs` from `config.json`); rocket reward is v5; rocket 84.1% is v1
   instantaneous, not v2; baseline sample sizes are 128 (protocol) / 256
   (variants), not 1024; sigma-pin mechanism retired (default Beta policy).
+
+## 2026-12-16 · Validation v2
+
+> **2026-12-16 validation revision** · [Current protocol and reproduction guide](validation-v2.md). Earlier scores are historical. The archived scaled 512/512 score does not apply to full-scale v1. Re-evaluate transfer, attitude hold and other revised tasks before comparison.

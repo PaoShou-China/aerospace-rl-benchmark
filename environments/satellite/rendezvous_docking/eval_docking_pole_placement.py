@@ -184,7 +184,7 @@ def _design_report(env, ctrl):
     d = ctrl.design
     return {
         "model": "x=[p,m; v,m/s], u=acceleration m/s^2; Ad,Bd = exact symplectic "
-        "Euler of CWH at dt=1 s (same integrator as the env)",
+        "Euler of CWH at dt=1 s (Euler design approximation to the RK4 plant)",
         "cwh_rate_n_rad_s": float(env.n),
         "dt_s": float(env.dt),
         # Report the CONTROLLER's design model (nominal, scalar) rather than the

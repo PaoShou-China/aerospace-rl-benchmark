@@ -373,7 +373,7 @@ class TensorPlant:
         seed=7,
         vel_clamp=None,
         rocket_variation="nominal",
-        rocket_benchmark="v2",
+        rocket_benchmark="v1",
         warmup_iterations=None,
         aero="legacy",
     ):
@@ -381,7 +381,7 @@ class TensorPlant:
             raise ValueError(vehicle)
         if n < 1:
             raise ValueError("n must be positive")
-        if rocket_benchmark not in ("v1", "v2"):
+        if rocket_benchmark != "v1":
             raise ValueError(rocket_benchmark)
         if aero not in ("legacy", "realistic"):
             raise ValueError(f"unknown aero mode {aero!r}")
@@ -460,20 +460,15 @@ class TensorPlant:
             "quadplane": "quadplane",
         }[vehicle]
         source = Path(__file__).parent / "original_pyflyt/models/vehicles" / model
-        self.params = yaml.safe_load((source / f"{model}.yaml").read_text())
-        model_path = source / f"{model}.urdf"
         if vehicle == "rocket":
-            if rocket_benchmark == "v2":
-                from .consistency import verify_rocket_v2_assets
+            from .consistency import verify_f9_real_assets
 
-                verify_rocket_v2_assets()
-                model_path = source / "rocket_v2.urdf"
-            elif rocket_benchmark == "v1":
-                from .consistency import verify_f9_real_assets
-
-                verify_f9_real_assets()
-                self.params = yaml.safe_load((source / "f9_real.yaml").read_text())
-                model_path = source / "rocket_falcon9_stage1.urdf"
+            verify_f9_real_assets()
+            self.params = yaml.safe_load((source / "f9_real.yaml").read_text())
+            model_path = source / "rocket_falcon9_stage1.urdf"
+        else:
+            self.params = yaml.safe_load((source / f"{model}.yaml").read_text())
+            model_path = source / f"{model}.urdf"
         self.body_id = c.loadURDF(
             str(model_path),
             basePosition=(
@@ -489,7 +484,7 @@ class TensorPlant:
         self.pad = None
         self.target = None
         if vehicle == "rocket":
-            pad_name = "f9_landing_pad.urdf" if rocket_benchmark == "v1" else "landing_pad.urdf"
+            pad_name = "f9_landing_pad.urdf"
             pad = Path(__file__).parent / "original_pyflyt/models" / pad_name
             self.pad_id = c.loadURDF(str(pad), basePosition=(0, 0, 0.1), useFixedBase=True)
             self.pad = c._bodies[self.pad_id]["entity"]
@@ -747,7 +742,7 @@ class TensorPlant:
             elif vehicle == "rocket":
                 from .consistency import inertial_basis
 
-                self.f9_real = rocket_benchmark == "v1"
+                self.f9_real = True
                 initial_fuel = (
                     self.params["propellant_params"]["initial_mass"]
                     / self.params["propellant_params"]["total_fuel"]

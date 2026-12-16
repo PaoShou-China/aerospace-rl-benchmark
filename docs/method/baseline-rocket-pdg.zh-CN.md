@@ -1,3 +1,5 @@
+> 历史控制器说明。全尺寸 v1 的判据、验证范围和复现实验见[当前协议](../landing-validation.md)。
+
 # Rocket-Landing 基线：解析 ZEM/ZEV 动力下降制导（`RocketPDGBaseline`）
 
 **简体中文** · [English](baseline-rocket-pdg.md)

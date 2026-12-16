@@ -399,7 +399,8 @@ class ResidualVecEnv:
         return self._obs
 
     def _nominal(self):
-        nominal = self.controller.actions(self._obs)
+        from algorithms.controller_inputs import policy_only
+        nominal = self.controller.actions(policy_only(self._obs))
         nominal = nominal.to(torch.float32)
         if nominal.shape != (self.num_envs, self.num_actions):
             raise ValueError(

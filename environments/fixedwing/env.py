@@ -13,8 +13,9 @@ telescopes to the total path length flown successfully: progress pays its true
 value, orbiting nets exactly zero, and crashing/timeouts forfeit all unrealized
 potential (so ending the episode early is never cheaper than flying). An
 explicit +15 per waypoint reached keeps a crisp sparse event; an explicit -10
-sharpens crash/OOB. Terminations, success semantics, observations and spawn
-distribution are unchanged from the original task.
+sharpens crash/OOB. The benchmark checks a 10 m capture radius.
+The optional pyflyt_v3 preset restores 2 m capture and the original waypoint
+distribution. A simultaneous boundary or collision event defeats capture.
 
 Action channels (audited 2026-10-22 against the upstream PyFlyt mode-0
 setpoint mapping, original_pyflyt/core/drones/fixedwing.py
@@ -27,10 +28,12 @@ drives a2 with exactly 0 and BC/PPO learn a constant there. This is
 upstream design, not a porting bug -- do not "fix" the mapping.
 """
 
-import math
 import torch
 from tensordict import TensorDict
 from environments.common.plant import TensorPlant
+from environments.common.waypoint_audit import (
+    TraversalMetrics, WaypointParameters, capture_event, resolve_course, sample_courses,
+)
 from environments.common.dynamics import COMPUTE_DTYPE, euler, inverse_rotate
 from algorithms.baselines.baselines import FixedwingAutopilotBaseline
 from environments.common.residual import ResidualActionMixin
@@ -131,9 +134,11 @@ class FixedwingWaypointsEnv(BaseEnv, ResidualActionMixin):
         severity="moderate",
         residual=False,
         param_mismatch=None,
-        domain_randomize=None,
+        domain_randomize=False,
         warmup_iterations=None,
         aero="legacy",
+        waypoint_sampling="legacy",
+        waypoint_preset="benchmark",
     ):
         """Initialize the fixedwing waypoints environment.
 
@@ -142,13 +147,24 @@ class FixedwingWaypointsEnv(BaseEnv, ResidualActionMixin):
         randomization counters), and optionally wire in a wind disturbance.
         Finalizes with a reset().
         """
+        self.course = resolve_course(
+            "fixedwing", waypoint_preset, waypoint_sampling,
+            WaypointParameters(self.waypoint_min_radius, WAYPOINT_MAX_RADIUS,
+                               WAYPOINT_MIN_ALTITUDE, CAPTURE_RADIUS, 30, 120),
+        )
+        self.benchmark_env_kwargs = dict(
+            waypoint_preset=waypoint_preset, waypoint_sampling=waypoint_sampling
+        )
+        self.agent_hz = self.course.policy_hz
         self.num_envs = num_envs
         self.task_cfg = {
             "vehicle": "fixedwing",
             "num_envs": num_envs,
             "backend": backend,
             "implementation": "fully_tensorized",
-            "task_defaults": "PyFlyt 0.29.0",
+            "task_defaults": waypoint_preset,
+            "waypoint_preset": waypoint_preset,
+            "waypoint_parameters": dict(self.course._asdict()),
         }
         self.clip_actions = 1.0
 
@@ -174,11 +190,10 @@ class FixedwingWaypointsEnv(BaseEnv, ResidualActionMixin):
                 velocity_sigma=0.1,
                 position_sigma=0.3,
                 bias_step=1e-4,
-                dt=1.0 / 30.0,
+                dt=1.0 / self.agent_hz,
             )
-        self.agent_hz = 30
         self.inner_steps = int(self.plant.control_hz // self.agent_hz)
-        self.max_steps = 3600
+        self.max_steps = self.agent_hz * self.course.duration_s
         self.max_episode_length = self.max_steps + 2
         self.num_actions = 4
         self.action_low = -torch.ones(self.num_actions, device=self.device, dtype=COMPUTE_DTYPE)
@@ -218,15 +233,18 @@ class FixedwingWaypointsEnv(BaseEnv, ResidualActionMixin):
         self.completed_episodes = torch.zeros_like(self.episode_length_buf)
         self.completed_successes = torch.zeros_like(self.episode_length_buf)
         self.completed_metrics = {
-            "waypoints_reached": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
-            "crashes": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
-            "out_of_bounds": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
-            "timeouts": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
+            "waypoints_reached": torch.zeros_like(self.returns),
+            "crashes": torch.zeros_like(self.returns),
+            "out_of_bounds": torch.zeros_like(self.returns),
+            "timeouts": torch.zeros_like(self.returns),
         }
 
         self._seed = seed
         self.extras = dict()
         self.cfg = dict(self.task_cfg)
+        self.waypoint_sampling = waypoint_sampling
+        self.cfg["waypoint_sampling"] = waypoint_sampling
+        self.traversal = TraversalMetrics(self, self.course.capture_m)
         self.cfg["aero"] = aero
         self.cfg["realism_version"] = self.plant.realism_version
         self._init_wind(num_envs, seed, steady_wind, dryden, severity)
@@ -397,7 +415,8 @@ class FixedwingWaypointsEnv(BaseEnv, ResidualActionMixin):
         p, _, v, wb, vb = self._observe(active)
         collision = self.plant.ground_contact
         bounds = p.norm(dim=-1) > 100
-        reached = self.new_distance < CAPTURE_RADIUS
+        self.traversal.record(self, active, p, v, vb)
+        reached = capture_event(self.new_distance, self.course.capture_m, collision, bounds)
         self.target_index += (reached & active).to(torch.long)
         complete = self.target_index >= 4
         term = collision | bounds
@@ -449,10 +468,11 @@ class FixedwingWaypointsEnv(BaseEnv, ResidualActionMixin):
         oob = done & self.out_of_bounds
         timeouts = done & self.truncated & ~self.complete
         reached = torch.where(done, self.target_index, 0).to(COMPUTE_DTYPE).sum()
-        self.completed_metrics["waypoints_reached"] += reached
-        self.completed_metrics["crashes"] += crashes.to(COMPUTE_DTYPE).sum()
-        self.completed_metrics["out_of_bounds"] += oob.to(COMPUTE_DTYPE).sum()
-        self.completed_metrics["timeouts"] += timeouts.to(COMPUTE_DTYPE).sum()
+        self.traversal.finish(self, done)
+        self.completed_metrics["waypoints_reached"] += torch.where(done, self.target_index, 0)
+        self.completed_metrics["crashes"] += crashes.to(COMPUTE_DTYPE)
+        self.completed_metrics["out_of_bounds"] += oob.to(COMPUTE_DTYPE)
+        self.completed_metrics["timeouts"] += timeouts.to(COMPUTE_DTYPE)
         return (
             (done & self.complete).to(COMPUTE_DTYPE).sum() / n,
             reached / n,
@@ -592,18 +612,9 @@ class FixedwingWaypointsEnv(BaseEnv, ResidualActionMixin):
         self.fatal_collision.masked_fill_(mask, False)
         self.action.masked_fill_(mask[:, None], 0)
         self.plant.zero(mask)
-        theta = self.plant.rng.uniform(4, mask) * 2 * math.pi
-        phi = self.plant.rng.uniform(4, mask) * 2 * math.pi
-        radius = self.waypoint_min_radius + self.plant.rng.uniform(4, mask) * (
-            WAYPOINT_MAX_RADIUS - self.waypoint_min_radius
-        )
-        targets = torch.stack(
-            (
-                radius * torch.sin(phi) * torch.cos(theta),
-                radius * torch.sin(phi) * torch.sin(theta),
-                (radius * torch.cos(phi)).abs().clamp_min(WAYPOINT_MIN_ALTITUDE),
-            ),
-            -1,
+        targets = sample_courses(
+            self.plant.rng, mask, self.course.min_radius_m, self.course.max_radius_m,
+            self.course.floor_m, self.course.capture_m, self.waypoint_sampling,
         )
         self.targets.copy_(torch.where(mask[:, None, None], targets, self.targets))
         legs = (self.targets[:, 1:] - self.targets[:, :-1]).norm(dim=-1)
@@ -620,7 +631,8 @@ class FixedwingWaypointsEnv(BaseEnv, ResidualActionMixin):
             if self.plant.wind is not None:
                 self.plant.wind.masked_fill_(mask[:, None], 0.0)
         self.plant.warmup(mask, nonempty=nonempty)
-        self._observe(mask)
+        reset_position = self._observe(mask)[0]
+        self.traversal.reset(mask, reset_position)
         if self._sensor is not None:
             self._sensor.reset(mask)
         self.episode_length_buf.masked_fill_(mask, 0)

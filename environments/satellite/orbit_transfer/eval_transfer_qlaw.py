@@ -24,8 +24,7 @@ Phase B  parameter selection on INDEPENDENT tuning seeds (13, 21): grid over
 
 Phase C  official run: the frozen registered default (build_baseline
          'transfer'/'q_law') on the official protocol (seed 7, 1024 envs,
-         one full episode per replica).  Success is R > 0 at the final
-         orbit; R is never the sole metric -- perigee gain, apogee drift,
+         one full episode per replica).  Success uses transfer-v2 constraints; R is never the sole metric -- perigee gain, apogee drift,
          propellant, delta-v and burn duty are all reported.
 
 Phase D  three-way comparison on the identical loop and identical metric
@@ -61,7 +60,7 @@ SMALL_THRUST = 0.01  # Phase-A throttle scale (1% of saturation)
 TUNE_RP_RAISE = (10e3, 20e3, 40e3)
 TUNE_W_E = (1.0, 3.0, 10.0)
 TUNE_ETA_MIN = (0.0, 0.1, 0.3)
-RUN_A, RUN_B, RUN_C, RUN_D = True, True, True, True
+RUN_A, RUN_B, RUN_C, RUN_D = True, False, True, True
 OUT_DIR = _ROOT / "results" / "transfer"
 PPO_CKPT_DIR = OUT_DIR
 
@@ -109,10 +108,16 @@ def _run(env, policy, max_steps=20000):
     def _s(t):
         return float(t.detach().sum().cpu())
 
+    if not bool(((env.completed_episodes - ep0) == 1).all()):
+        raise RuntimeError("Expected one complete transfer episode per replica")
     episodes = _s(env.completed_episodes - ep0)
     per_env_steps = steps  # one episode per replica in this protocol
     out = {
         "episodes_finished": episodes,
+        "episodes_expected": n,
+        "complete": True,
+        "benchmark": env.cfg["benchmark"],
+        "domain_randomize": env._domain_randomize or False,
         "env_steps": steps,
         "successes": _s(env.completed_successes - ok0),
         "mean_episode_return": _s(env.completed_returns - ret0) / max(episodes, 1.0),
@@ -130,7 +135,7 @@ def _run(env, policy, max_steps=20000):
 # --------------------------------------------------------------------------- #
 def phase_a():
     rep = {}
-    env = LowThrustTransferEnv(num_envs=256, backend=BACKEND, seed=101)
+    env = LowThrustTransferEnv(num_envs=256, backend=BACKEND, domain_randomize=False, seed=101)
     ctrl = TransferQLawBaseline(env)
     obs = env.get_observations()["policy"].to(torch.float64)
     act = ctrl.actions(obs).to(torch.float64)
@@ -206,7 +211,7 @@ def phase_a():
     env._observe(mask)
     env._update_observation()
     obs8 = env.get_observations()["policy"][:8].to(torch.float64)
-    act8 = ctrl.actions(obs8).to(torch.float64)
+    act8 = ctrl.actions(env.get_observations())[:8].to(torch.float64)
     r8, v8 = obs8[:, 1:4], obs8[:, 4:7]
     rm8 = r8.norm(dim=-1)
     hhat8 = torch.linalg.cross(r8, v8, dim=-1)
@@ -220,7 +225,7 @@ def phase_a():
         "perigee_u_r": [round(x, 6) for x in (act8[4:] * rhat8[4:]).sum(-1).tolist()],
     }
 
-    env1 = LowThrustTransferEnv(num_envs=256, backend=BACKEND, seed=202)
+    env1 = LowThrustTransferEnv(num_envs=256, backend=BACKEND, domain_randomize=False, seed=202)
     ctrl1 = TransferQLawBaseline(env1)
     obs0 = env1.get_observations()["policy"].to(torch.float64)
     ra0, rp0 = env1._radii(env1.r, env1.v, env1.mu)
@@ -310,7 +315,7 @@ def phase_b():
             for eta in TUNE_ETA_MIN:
                 seed_rows = []
                 for seed in TUNE_SEEDS:
-                    env = LowThrustTransferEnv(num_envs=TUNE_ENVS, backend=BACKEND, seed=seed)
+                    env = LowThrustTransferEnv(num_envs=TUNE_ENVS, backend=BACKEND, domain_randomize=False, seed=seed)
                     rp_ref = env.sma0 * (1.0 - env.ecc0) + raise_m
                     ctrl = TransferQLawBaseline(env, rp_ref=rp_ref, w_e=w_e, eta_min=eta)
                     m = _run(env, ctrl.actions)
@@ -363,7 +368,7 @@ def _rl_policy(task_dir, env):
 
 
 def _official(controller_factory, seed=OFFICIAL_SEED, n=OFFICIAL_ENVS):
-    env = LowThrustTransferEnv(num_envs=n, backend=BACKEND, seed=seed)
+    env = LowThrustTransferEnv(num_envs=n, backend=BACKEND, domain_randomize=False, seed=seed)
     ctrl = controller_factory(env)
     policy = ctrl if callable(ctrl) and not hasattr(ctrl, "actions") else ctrl.actions
     t0 = time.perf_counter()

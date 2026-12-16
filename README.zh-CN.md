@@ -1,3 +1,7 @@
+> **2026-12-16 评测修订**　[新版协议与复现说明](docs/validation-v2.md)。旧表仅作历史记录。缩比模型的 512/512 不能用于全尺寸 v1，轨道转移和姿态保持等任务须按新判据重评。
+
+[G1 动力学与 G2 任务验收范围](docs/acceptance.md)
+
 <p align="center">
 <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><img src="docs/assets/aerospacerl-cover.webp" alt="AerospaceRL Benchmark" width="100%"></a>
 </p>
@@ -79,7 +83,7 @@ python scripts/plot_diagnostics.py quadx --checkpoint results/quadx/checkpoint.p
 
 ## Benchmark 实验
 
-一条命令跑完整个协议——训练、经典基线与评估——覆盖全部 10 个任务。各阶段可断点续跑：已有 `run.json` / `eval_seed_*.json` / `baseline.json` 的 run 会被跳过。
+一条命令跑完整个协议——训练、经典基线与评估——覆盖全部 10 个任务。各阶段可断点续跑：仅复用通过版本、配置、完整性校验的结果。
 
 ```bash
 # 全部阶段：训练 → 基线 → 评估（约 2-3 天，单卡）
@@ -171,25 +175,25 @@ python scripts/eval.py rocket --performance --out results/cuda_rocket
 | QuadX-Waypoints | 37 | 4 | 40 Hz | 4/4 航点误差 < 0.2 m |
 | QuadX-Track | 25 | 4 | 40 Hz | 可见时间占比 ≥ 0.85，未坠毁 |
 | Fixedwing-Waypoints | 39 | 4 | 30 Hz | 4/4 航点误差 < 10 m |
-| Quadplane-VTOL | 47 | 8 | 40 Hz | 4/4 航点误差 < 15 m |
-| Rocket-Landing | 30 | 7 | 40 Hz | 连续停稳 2 s；完整 v2 判据见任务说明 |
+| Quadplane-Waypoints | 47 | 8 | 40 Hz | 4/4 航点误差 < 15 m |
+| Rocket-Landing v1 | 30 | 7 | 40 Hz | 60 s 内连续停稳 2 s |
 | Missile-Intercept | 34 | 3 | 60 Hz | 脱靶距离 < 15 m |
 
 ### 航天器 · 4 个任务
 
 | 任务 | 观测维度 | 动作维度 | 策略频率 / 步长 | 成功判据摘要 |
 |---|---:|---:|---|---|
-| Satellite attitude (CMG) | 27 | 4 | 40 Hz | 姿态误差 < 0.05 rad，\|ω\| < 0.02 rad/s |
-| Low-thrust transfer | 8 | 3 | 300 s/步 | 末端轨道根数回报 |
-| Docking | 6 | 3 | 1 s/步 | 距离 < 1 m，速度 < 0.1 m/s |
-| Rendezvous | 6 | 3 | 1 s/步 | 距离 < 10 m，速度 < 0.5 m/s，遵守禁飞球 |
+| Satellite attitude (CMG) | 27 | 4 | 40 Hz | 姿态误差 < 0.05 rad，\|ω\| < 0.02 rad/s，连续保持 1 s |
+| Low-thrust transfer | 8 | 3 | 300 s/步 | 近地点抬升 ≥10 km，远地点漂移绝对值 ≤4 km，耗量 ≤12 g |
+| Docking (三自由度末端接近) | 6 | 3 | 1 s/步 | 距离 < 1 m，速度 < 0.1 m/s |
+| Rendezvous | 6 | 3 | 1 s/步 | 5 m ≤ 距离 < 10 m，速度 < 0.5 m/s，遵守禁飞球 |
 
 完整动力学、回合长度、观测布局与奖励分解见
 [tasks.zh-CN.md](docs/tasks.zh-CN.md) 与
 [method/README.zh-CN.md](docs/method/README.zh-CN.md)。
 
 基线成功率及其评测条件见
-[baselines.zh-CN.md](docs/baselines.zh-CN.md)。数值按任务、按控制器分别报告，不构成跨任务排名。火箭 v1 数值为瞬时成功率，与 v2 的稳定停留判据不可比。
+[baselines.zh-CN.md](docs/baselines.zh-CN.md)。数值按任务、按控制器分别报告，不构成跨任务排名。着陆仅保留[全尺寸 v1](docs/landing-validation.md)。
 
 ## 仓库结构
 

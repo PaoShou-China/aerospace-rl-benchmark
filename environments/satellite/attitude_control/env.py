@@ -27,7 +27,7 @@ showed the capture maneuver is worth +560 return but earned only +0.2/step
 shaping under k1=30, invisible under PPO advantage noise -- and the brake
 term (k2, active inside 0.8 rad) surcharges arriving fast and rewards
 braking (it also carries the dense near-target damping gradient). Termination
-(docking convention): entering the success region (att/omega tolerances)
+(docking convention): holding both tolerances for the configured window
 terminates the episode immediately with a one-time settle bonus; a runaway
 spin (|omega| > fail_omega) terminates as a failure with a one-time penalty
 (the telescoping reward alone is failure-neutral). Earlier revisions ran
@@ -134,8 +134,8 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
     rates (num_cmgs), normalized manipulability metric (1), and a min-norm
     unit-torque allocation direction (3). Actions are per-CMG gimbal-rate
     commands scaled from [-1, 1] to [-3, 3] rad/s. Success terminates
-    immediately with settle bonus when |att_err| < 0.05 rad and |omega| <
-    0.02 rad/s; failure when |omega| > 10 rad/s; truncation at 1200 steps.
+    with a settle bonus after maintaining |att_err| < 0.05 rad and |omega| <
+    0.02 rad/s for hold_seconds (default 1 s, 0 for legacy capture); failure when |omega| > 10 rad/s; truncation at 1200 steps.
     Physics is a reduced-order rigid-body + CMG model integrated with RK4
     at 40 Hz. Domain randomization covers inertia (0.90, 1.10) and rotor_h_dyn
     (0.95, 1.05).
@@ -157,7 +157,8 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
 
     def __init__(self,num_envs=64,backend='cpu',seed=7,num_cmgs=4,
                  residual=False,reset_noise_scale=None,plant_kwargs=None,
-                 param_mismatch=None,domain_randomize=None):
+                 param_mismatch=None,domain_randomize=False,hold_seconds=1.0,
+                 plant_profile="benchmark"):
         """Initialize the SatelliteAttitude CMG environment.
 
         Set physical constants (4- or 6-CMG cluster, inertia, rotor momentum),
@@ -170,6 +171,12 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         self.num_envs=num_envs
         # experiment-only overrides (defaults keep the benchmark contract)
         plant_kwargs=dict(plant_kwargs or {})
+        if plant_profile not in ("benchmark", "aerospace_2026_phase1"):
+            raise ValueError("unknown CMG plant_profile")
+        paper = plant_profile == "aerospace_2026_phase1"
+        if paper and (num_cmgs != 4 or plant_kwargs or param_mismatch or domain_randomize is not False):
+            raise ValueError("phase 1 requires four nominal CMGs and no perturbations")
+        self.plant_profile = plant_profile
         self.task_cfg={'vehicle':'satellite','num_envs':num_envs,'backend':backend,
                        'implementation':'fully_tensorized','num_cmgs':num_cmgs,
                        'task_defaults':'torchrl SatelliteEnv reference (Wie 2008 CMG steering)'}
@@ -232,7 +239,14 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         self.max_steps=1200;self.max_episode_length=self.max_steps+2
         # Per-variant physical parameters estimated from the reference
         # satellite_large.xml / satellite_small.xml composite bodies.
-        if num_cmgs==4:
+        if paper:
+            # Aerospace 13(7), 582, Eq. (4), Sec. 2.1.1. Only angular
+            # momentum is specified for the flight wheel. The steering
+            # metric keeps the same numerical normalization as the benchmark.
+            self.rotor_speed = 100.
+            self.rotor_h_dyn = 1.41e-3
+            self.inertia = torch.tensor((.034, .034, .0067), device=d, dtype=COMPUTE_DTYPE)
+        elif num_cmgs==4:
             self.rotor_speed=100.;self.rotor_h_dyn=20.  # 0.2 kg m^2 rotor at 100 rad/s
             self.inertia=torch.tensor((75.,60.,113.),device=d,dtype=COMPUTE_DTYPE)
         else:
@@ -251,6 +265,17 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         self.num_gimbals=num_cmgs;self.num_actions=num_cmgs
         self.gimbal_axes=_CMG_GIMBAL_AXES[num_cmgs].to(device=d,dtype=COMPUTE_DTYPE)
         self.rotor_axes_ref=_rotor_axes_ref(num_cmgs).to(device=d,dtype=COMPUTE_DTYPE)
+        if paper:
+            # At zero angle the columns of the wheel-axis matrix are
+            # +Y, -X, -Y, +X. Its derivative is the paper's C_j / h.
+            beta = math.radians(54.73)
+            sb, cb = math.sin(beta), math.cos(beta)
+            self.gimbal_axes = self.inertia.new_tensor([
+                [sb, 0., cb], [0., sb, cb], [-sb, 0., cb], [0., -sb, cb],
+            ])
+            self.rotor_axes_ref = self.inertia.new_tensor([
+                [0., 1., 0.], [-1., 0., 0.], [0., -1., 0.], [1., 0., 0.],
+            ])
         self.g_cross_r0=torch.linalg.cross(self.gimbal_axes,self.rotor_axes_ref,dim=-1)
         # Momentum-neutral reset home (2026-10-20 bug fix): the previous reset
         # parked gimbals at theta0~0, where the pyramid has NET rotor momentum
@@ -265,7 +290,7 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         # -r1(0)+r2(0)-r3(0)+r4(0) = 0; 6-CMG (pi,pi,pi,0,0,0): the second
         # triplet of axes duplicates the first, so antipodal pairing cancels.
         self.gimbal_home=torch.zeros(self.num_gimbals,device=d,dtype=COMPUTE_DTYPE)
-        if num_cmgs==4:
+        if num_cmgs==4 and not paper:
             self.gimbal_home[0]=math.pi;self.gimbal_home[2]=math.pi
         elif num_cmgs==6:
             self.gimbal_home[:3]=math.pi
@@ -293,6 +318,32 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         self.completed_episodes=torch.zeros_like(self.episode_length_buf)
         self.completed_successes=torch.zeros_like(self.episode_length_buf)
 
+        # Samples are post-step. N observations span (N - 1) control intervals.
+        self.hold_seconds = float(hold_seconds)
+        if not 0 <= self.hold_seconds <= (self.max_steps - 1) / self.agent_hz:
+            raise ValueError("hold_seconds must fit the post-step observation horizon")
+        self.hold_samples = 1 + math.ceil(self.hold_seconds * self.agent_hz)
+        self.benchmark_env_kwargs = dict(
+            hold_seconds=self.hold_seconds, plant_profile=plant_profile, num_cmgs=num_cmgs
+        )
+        self.task_cfg["benchmark"] = {
+            "dynamics_version": "cmg-rk4-v2",
+            "plant_profile": plant_profile, "inertia_kg_m2": self.inertia.tolist(),
+            "momentum_per_rotor_Nms": self.rotor_h_dyn,
+            "mission": "cmg_attitude_hold", "hold_seconds": self.hold_seconds,
+            "hold_samples": self.hold_samples, "agent_hz": self.agent_hz,
+            "attitude_tol_rad": self.success_att_tol, "rate_tol_rad_s": self.success_omega_tol,
+        }
+        self.hold_streak = torch.zeros_like(self.count)
+        self.first_entry = torch.zeros_like(self.count)
+        self.best_streak = torch.zeros_like(self.count)
+        self.min_manip = torch.zeros_like(self.returns)
+        self.saturated = torch.zeros_like(self.returns)
+        self.completed_metrics = {name: torch.zeros_like(self.returns) for name in (
+            "episode_seconds", "terminal_attitude_rad", "terminal_rate_rad_s",
+            "min_manipulability", "saturated_step_fraction", "max_hold_seconds",
+            "ever_entered", "first_entry_seconds_censored",
+        )}
         self._seed = seed
         self.extras=dict()
         self.cfg=dict(self.task_cfg)
@@ -343,7 +394,11 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
             qn=q+dt/6*(qd1+2*qd2+2*qd3+qd4)
             wn=w+dt/6*(wd1+2*wd2+2*wd3+wd4)
             qn=qn/qn.norm(dim=-1,keepdim=True)
-            thn=(th+dt*delta+math.pi)%(2*math.pi)-math.pi
+            # Avoid cancellation from wrapping already valid angles every
+            # substep. The maximum increment is 0.0075 rad, so one turn suffices.
+            thn = th + dt * delta
+            thn = torch.where(thn >= math.pi, thn - 2 * math.pi, thn)
+            thn = torch.where(thn < -math.pi, thn + 2 * math.pi, thn)
             q=torch.where(mask[:,None],qn,q);w=torch.where(mask[:,None],wn,w)
             th=torch.where(mask[:,None],thn,th)
         self.q.copy_(q);self.omega.copy_(w);self.gimbal.copy_(th)
@@ -476,17 +531,14 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         # The k1/k2 gains are baked into _potential -- do not rescale here.
         phi=self._potential(att_err,m_norm)
         shaping=self._prev_phi-phi
-        # termination/reward set (docking convention): success terminates the
-        # episode immediately (marked truncated but NOT time_out -- the RL
-        # algorithms treat it as terminal and skip bootstrapping) and pays a
-        # one-time settle bonus; runaway spin (|omega| > fail_omega) terminates
-        # as a failure with a one-time penalty. Before this change episodes
-        # always ran the full 1200 steps, the per-step settle bonus scaled the
-        # return with the remaining horizon, and success was only checkable at
-        # the timeout step (mid-episode arrivals that later drifted out were
-        # scored as failures).
-        success=(att_err<self.success_att_tol)&(omega_norm<self.success_omega_tol)
-        fail=omega_norm>self.fail_omega
+        fail = omega_norm > self.fail_omega
+        inside = active & ~fail & (att_err < self.success_att_tol) & (omega_norm < self.success_omega_tol)
+        self.hold_streak.copy_(torch.where(inside, self.hold_streak + 1, 0))
+        self.best_streak.copy_(torch.maximum(self.best_streak, self.hold_streak))
+        self.first_entry.copy_(torch.where(inside & (self.first_entry == 0), self.count + 1, self.first_entry))
+        self.min_manip.copy_(torch.minimum(self.min_manip, m_norm))
+        self.saturated += (active & (rates.abs() >= self.action_scale).any(dim=-1)).to(COMPUTE_DTYPE)
+        success = self.hold_streak >= self.hold_samples
         # pure telescoping reward + one-time terminal bonus/penalty + tiny
         # control regularizer: the former absolute per-step state costs
         # (-att_err, -w_sing/(m+soft), -0.1|w|^2) swamped the shaping signal
@@ -511,6 +563,19 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         self.completed_returns+=torch.where(done,self.returns,0.)
         self.completed_episodes+=done.to(torch.long)
         self.completed_successes+=(done&self.complete).to(torch.long)
+        metrics = {
+            "episode_seconds": self.count / self.agent_hz,
+            "terminal_attitude_rad": att_err, "terminal_rate_rad_s": omega_norm,
+            "min_manipulability": self.min_manip,
+            "saturated_step_fraction": self.saturated / self.count.clamp_min(1),
+            "max_hold_seconds": (self.best_streak - 1).clamp_min(0) / self.agent_hz,
+            "ever_entered": (self.first_entry > 0).to(COMPUTE_DTYPE),
+            "first_entry_seconds_censored": torch.where(
+                self.first_entry > 0, self.first_entry, self.count
+            ) / self.agent_hz,
+        }
+        for name, value in metrics.items():
+            self.completed_metrics[name] += torch.where(done, value, 0.)
         # snapshot for the step return: reset_idx below clears terminated/truncated
         term_out,trunc_out=self.terminated.clone(),self.truncated.clone()
 
@@ -571,6 +636,11 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         self._prev_phi.copy_(torch.where(mask,self._potential(
             self._attitude_error().norm(dim=-1),self._manipulability()[0]),self._prev_phi))
         self.gimbal_rate.masked_fill_(mask[:,None],0)
+        self.hold_streak.masked_fill_(mask, 0)
+        self.first_entry.masked_fill_(mask, 0)
+        self.best_streak.masked_fill_(mask, 0)
+        self.min_manip.masked_fill_(mask, torch.inf)
+        self.saturated.masked_fill_(mask, 0)
         self.count.masked_fill_(mask,0)
         self.terminated.masked_fill_(mask,False);self.truncated.masked_fill_(mask,False)
         self.complete.masked_fill_(mask,False)

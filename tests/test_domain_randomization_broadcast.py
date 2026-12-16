@@ -1,6 +1,6 @@
 """Regression tests for batched-parameter (broadcast) handling.
 
-Domain randomization is ON by default for every task, so the satellite plants
+With domain randomization explicitly enabled, the satellite plants
 overwrite their live design constants (``mass`` / ``f_max`` / ``isp`` /
 ``rotor_h_dyn`` / ``inertia``) with per-env ``(num_envs, ...)`` tensors.  Two
 classes of bug used to follow from that:
@@ -44,10 +44,10 @@ def _broadcast_params(env):
 
 @pytest.mark.parametrize("task", SAT_TASKS)
 def test_domain_randomization_broadcasts_plant_constants(task):
-    env = make(task, num_envs=4, backend="cpu", seed=7)
+    env = make(task, num_envs=4, backend="cpu", seed=7, domain_randomize=True)
     try:
         params = _broadcast_params(env)
-        assert params, f"{task}: default domain randomization did not perturb anything"
+        assert params, f"{task}: explicit domain randomization did not perturb anything"
         # the nominal model is preserved separately for the controller
         for name in params:
             assert name in env.controller_design, f"{task}: {name} missing from controller_design"
@@ -57,7 +57,7 @@ def test_domain_randomization_broadcasts_plant_constants(task):
 
 @pytest.mark.parametrize("task", SAT_TASKS)
 def test_partial_reset_only_resamples_the_reset_replicas(task):
-    env = make(task, num_envs=4, backend="cpu", seed=7)
+    env = make(task, num_envs=4, backend="cpu", seed=7, domain_randomize=True)
     try:
         params = _broadcast_params(env)
         assert params
@@ -79,7 +79,7 @@ def test_partial_reset_only_resamples_the_reset_replicas(task):
 
 @pytest.mark.parametrize("task", SAT_TASKS)
 def test_baselines_actions_under_default_domain_randomization(task):
-    env = make(task, num_envs=3, backend="cpu", seed=7)
+    env = make(task, num_envs=3, backend="cpu", seed=7, domain_randomize=True)
     try:
         assert _broadcast_params(env)
         obs = env.get_observations()
@@ -191,14 +191,14 @@ def test_atmospheric_controller_design_records_physical_nominal(task):
 
 def test_docking_action_bounds_match_normalized_policy():
     """``rendezvous_docking`` actions are normalized; +-f_max belongs elsewhere."""
-    env = make("docking", num_envs=4, backend="cpu", seed=7)
+    env = make("docking", num_envs=4, backend="cpu", seed=7, domain_randomize=True)
     try:
         ones = torch.ones(3, dtype=env.action_low.dtype, device=env.device)
         assert torch.allclose(env.action_low, -ones)
         assert torch.allclose(env.action_high, ones)
         assert env.clip_actions == 1.0
         # nominal physical authority is kept separately (live f_max is per-env
-        # under the default domain randomization)
+        # under the explicit domain randomization)
         assert torch.allclose(
             env.thrust_bounds_N,
             torch.full(
@@ -223,10 +223,10 @@ def test_box_contains_accepts_scalar_sample():
 
 
 def test_docking_lqr_accumulator_scales_per_env_accel():
-    """eval_docking_lqr._EpAcc: a_max is per-env under default DR."""
+    """eval_docking_lqr._EpAcc: a_max is per-env under explicit DR."""
     from environments.satellite.rendezvous_docking.eval_docking_lqr import _EpAcc
 
-    env = make("docking", num_envs=5, backend="cpu", seed=7)
+    env = make("docking", num_envs=5, backend="cpu", seed=7, domain_randomize=True)
     try:
         ctrl = build_baseline("docking", env)
         # DR rewrites f_max / mass as per-env tensors -> a_max is (num_envs,)
@@ -249,11 +249,11 @@ def test_steering_compare_handles_domain_randomization():
     import scripts.satellite_steering_compare as sc
     from environments.satellite.attitude_control import SatelliteAttitudeEnv
 
-    env = SatelliteAttitudeEnv(num_envs=4, backend="cpu", seed=7, num_cmgs=4)
+    env = SatelliteAttitudeEnv(num_envs=4, backend="cpu", seed=7, num_cmgs=4, domain_randomize=True)
     try:
         ref = build_baseline("satellite", env, "quat_pd_mp_pinv_cmg")
         arm = build_baseline("satellite", env, "quat_pd_damped_cmg")
-        assert torch.is_tensor(env.rotor_h_dyn)  # default DR -> per-env tensor
+        assert torch.is_tensor(env.rotor_h_dyn)  # explicit DR -> per-env tensor
         res = sc.run_arm(
             "damped",
             env,
@@ -268,5 +268,14 @@ def test_steering_compare_handles_domain_randomization():
         assert res["peak_torque_authority"] == pytest.approx(240.0)
         assert res["torque_error_fraction_of_authority"] > 0.0
         assert 0.0 <= res["success_rate"] <= 1.0
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("task", SAT_TASKS)
+def test_default_plant_is_nominal(task):
+    env = make(task, num_envs=2, backend="cpu")
+    try:
+        assert not env._domain_randomize
     finally:
         env.close()

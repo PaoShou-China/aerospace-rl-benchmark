@@ -1,3 +1,5 @@
+> Historical controller notes. See the [full-scale v1 protocol](../landing-validation.md) for the active evaluation conditions.
+
 # Rocket-Landing Baseline: Conventional PD Landing (`RocketPDLandingBaseline`)
 
 **English** · [简体中文](baseline-rocket-pd-landing.zh-CN.md)
