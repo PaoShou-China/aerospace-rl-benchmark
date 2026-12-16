@@ -39,3 +39,10 @@ OMP_NUM_THREADS=1 python environments/satellite/orbit_transfer/validate_transfer
 5. [独立保管人协议](holdout.md)要求先承诺、再锁定模型、最后一次性评测。公开种子仅用于开发。没有第三方登记与保管记录时，不能宣称完成盲测。不同种子还需检查实际物理场景是否重合。
 
 任何缺少独立对照、硬件回放或阈值来源的项目，均应按表中范围限制结论。正式性能主表另需同版本完整训练与评测矩阵。
+
+## CPU 验收记录
+
+代码 [823ae0c](https://github.com/PaoShou-China/aerospace-rl-benchmark/commit/823ae0c41810191a83042566388bddfc9a15023a) 的干净工作树完成 27 个训练入口配置检查和 217 项 CPU 测试。40 项未选入。使用 Python 3.12.16、PyTorch 2.11.0+cpu、NumPy 2.3.5、SciPy 1.17.0。该环境有别于仓库推荐 CUDA 栈。
+
+- [测试清单与 13 组数值误差](evidence/civil-823ae0c/validation.json)
+- [Transfer 单种子队列](evidence/civil-823ae0c/transfer.json)。seed 7，关闭域随机化，每组 512 个首回合。Gauss、Q-law、Edelbaum、无推力对照分别成功 512、254、0、0 回合。四组平均回报分别为 1、−0.0078125、−1、−1，均符合 2S−1。仅用于开发验证。
