@@ -278,7 +278,7 @@ class TransferEdelbaumBaseline(Baseline):
 
     @torch.no_grad()
     def actions(self, obs):
-        o = _vec(obs).to(COMPUTE_DTYPE)
+        o = self.budget.physical_observation(_vec(obs).to(COMPUTE_DTYPE))
         r, v, m = o[:, 1:4], o[:, 4:7], o[:, 7:8]
         rm = r.norm(dim=-1, keepdim=True).clamp_min(1e-9)
         hvec = torch.linalg.cross(r, v, dim=-1)

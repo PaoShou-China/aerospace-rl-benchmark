@@ -1,5 +1,7 @@
 # Benchmark validation protocol · 2026-12-16
 
+[Evidence scope, reference settings and release limitations](acceptance.md)
+
 The revision supersedes earlier performance claims for new campaigns.
 Retain historical artifacts with their generating source revision, backend,
 resolved environment settings and scoring rule. Mark unknown provenance as

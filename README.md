@@ -1,5 +1,7 @@
 > **2026-12-16 validation revision** · [Current protocol and reproduction guide](docs/validation-v2.md). Earlier scores are historical. The archived scaled 512/512 score does not apply to full-scale v1. Re-evaluate transfer, attitude hold and other revised tasks before comparison.
 
+[Scope of dynamics and task validation (Chinese)](docs/acceptance.md)
+
 <p align="center">
 <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><img src="docs/assets/aerospacerl-cover.webp" alt="AerospaceRL Benchmark" width="100%"></a>
 </p>

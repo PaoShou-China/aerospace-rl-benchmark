@@ -7,9 +7,13 @@ import torch
 
 def lower_tail(values, fraction=0.05):
     """Average the lowest fraction of empirical returns, splitting the boundary atom."""
+    if not 0 < fraction <= 1:
+        raise ValueError("Invalid tail mass")
     if not values:
         return None
     ordered = sorted(values)
+    if fraction == 1:
+        return sum(values) / len(values)
     mass = fraction * len(values)
     n = math.floor(mass)
     return (sum(ordered[:n]) + (mass - n) * ordered[n]) / mass
@@ -102,10 +106,19 @@ class FirstEpisodes:
                 command_saturation_fraction=(self.saturated / self.lengths.clamp_min(1)).cpu().tolist(),
             )
         lengths = self.lengths.cpu().tolist()
-        # Per-replica rows are kept lean: only success flag and episode return.
-        # The full per-metric breakdown is reported as the aggregate metric_counts
-        # below; storing all ~21 metric values per replica (x num_envs) bloats
-        # the saved report without adding information beyond the aggregate sums.
+        # Keep paired measurements. Zero-filled no-contact slots are missing data.
+        conditional = {"touch_speed", "touch_ang_vel", "touch_tilt", "touch_xy_error_m"}
+        if any(done and (flag not in (0., 1.) or not math.isfinite(ret))
+               for done, flag, ret in zip(seen, success_flags, returns)):
+            raise ValueError("Invalid first-episode return or success flag")
+        tails = {}
+        for name, series in metrics.items():
+            values = [x for i, x in enumerate(series) if seen[i] and
+                      (name not in conditional or metrics["pad_touch_rate"][i])]
+            if not all(map(math.isfinite, values)):
+                raise ValueError(f"Nonfinite metric {name}")
+            tails[name] = dict(n=len(values), lower_mean_05=lower_tail(values),
+                               upper_mean_05=-lower_tail([-x for x in values]) if values else None)
         rows = [
             dict(
                 replica=i,
@@ -113,6 +126,8 @@ class FirstEpisodes:
                 success=bool(success_flags[i]),
                 episode_return=returns[i],
                 policy_steps=lengths[i],
+                metrics={k: v[i] for k, v in metrics.items() if seen[i] and
+                         (k not in conditional or metrics["pad_touch_rate"][i])},
             )
             for i in range(len(seen))
         ]
@@ -125,6 +140,7 @@ class FirstEpisodes:
             success_rate=sum(success_flags) / n if n else None,
             return_lower_cvar_05=lower_tail([r for r, done in zip(returns, seen) if done]),
             mean_episode_return=(sum(returns) / n) if n else None,
+            metric_tails=tails,
             metric_counts={k: sum(x for x, done in zip(v, seen) if done) for k, v in metrics.items()},
             global_metric_counts={k: float(v.cpu()) for k, v in self.global_metrics.items()},
             episodes_completed_total=int(self.episodes_completed.sum().item()),

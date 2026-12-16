@@ -157,7 +157,8 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
 
     def __init__(self,num_envs=64,backend='cpu',seed=7,num_cmgs=4,
                  residual=False,reset_noise_scale=None,plant_kwargs=None,
-                 param_mismatch=None,domain_randomize=False,hold_seconds=1.0):
+                 param_mismatch=None,domain_randomize=False,hold_seconds=1.0,
+                 plant_profile="benchmark"):
         """Initialize the SatelliteAttitude CMG environment.
 
         Set physical constants (4- or 6-CMG cluster, inertia, rotor momentum),
@@ -170,6 +171,12 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         self.num_envs=num_envs
         # experiment-only overrides (defaults keep the benchmark contract)
         plant_kwargs=dict(plant_kwargs or {})
+        if plant_profile not in ("benchmark", "aerospace_2026_phase1"):
+            raise ValueError("unknown CMG plant_profile")
+        paper = plant_profile == "aerospace_2026_phase1"
+        if paper and (num_cmgs != 4 or plant_kwargs or param_mismatch or domain_randomize is not False):
+            raise ValueError("phase 1 requires four nominal CMGs and no perturbations")
+        self.plant_profile = plant_profile
         self.task_cfg={'vehicle':'satellite','num_envs':num_envs,'backend':backend,
                        'implementation':'fully_tensorized','num_cmgs':num_cmgs,
                        'task_defaults':'torchrl SatelliteEnv reference (Wie 2008 CMG steering)'}
@@ -232,7 +239,14 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         self.max_steps=1200;self.max_episode_length=self.max_steps+2
         # Per-variant physical parameters estimated from the reference
         # satellite_large.xml / satellite_small.xml composite bodies.
-        if num_cmgs==4:
+        if paper:
+            # Aerospace 13(7), 582, Eq. (4), Sec. 2.1.1. Only angular
+            # momentum is specified for the flight wheel. The steering
+            # metric keeps the same numerical normalization as the benchmark.
+            self.rotor_speed = 100.
+            self.rotor_h_dyn = 1.41e-3
+            self.inertia = torch.tensor((.034, .034, .0067), device=d, dtype=COMPUTE_DTYPE)
+        elif num_cmgs==4:
             self.rotor_speed=100.;self.rotor_h_dyn=20.  # 0.2 kg m^2 rotor at 100 rad/s
             self.inertia=torch.tensor((75.,60.,113.),device=d,dtype=COMPUTE_DTYPE)
         else:
@@ -251,6 +265,17 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         self.num_gimbals=num_cmgs;self.num_actions=num_cmgs
         self.gimbal_axes=_CMG_GIMBAL_AXES[num_cmgs].to(device=d,dtype=COMPUTE_DTYPE)
         self.rotor_axes_ref=_rotor_axes_ref(num_cmgs).to(device=d,dtype=COMPUTE_DTYPE)
+        if paper:
+            # At zero angle the columns of the wheel-axis matrix are
+            # +Y, -X, -Y, +X. Its derivative is the paper's C_j / h.
+            beta = math.radians(54.73)
+            sb, cb = math.sin(beta), math.cos(beta)
+            self.gimbal_axes = self.inertia.new_tensor([
+                [sb, 0., cb], [0., sb, cb], [-sb, 0., cb], [0., -sb, cb],
+            ])
+            self.rotor_axes_ref = self.inertia.new_tensor([
+                [0., 1., 0.], [-1., 0., 0.], [0., -1., 0.], [1., 0., 0.],
+            ])
         self.g_cross_r0=torch.linalg.cross(self.gimbal_axes,self.rotor_axes_ref,dim=-1)
         # Momentum-neutral reset home (2026-10-20 bug fix): the previous reset
         # parked gimbals at theta0~0, where the pyramid has NET rotor momentum
@@ -265,7 +290,7 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         # -r1(0)+r2(0)-r3(0)+r4(0) = 0; 6-CMG (pi,pi,pi,0,0,0): the second
         # triplet of axes duplicates the first, so antipodal pairing cancels.
         self.gimbal_home=torch.zeros(self.num_gimbals,device=d,dtype=COMPUTE_DTYPE)
-        if num_cmgs==4:
+        if num_cmgs==4 and not paper:
             self.gimbal_home[0]=math.pi;self.gimbal_home[2]=math.pi
         elif num_cmgs==6:
             self.gimbal_home[:3]=math.pi
@@ -298,7 +323,13 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         if not 0 <= self.hold_seconds <= (self.max_steps - 1) / self.agent_hz:
             raise ValueError("hold_seconds must fit the post-step observation horizon")
         self.hold_samples = 1 + math.ceil(self.hold_seconds * self.agent_hz)
+        self.benchmark_env_kwargs = dict(
+            hold_seconds=self.hold_seconds, plant_profile=plant_profile, num_cmgs=num_cmgs
+        )
         self.task_cfg["benchmark"] = {
+            "dynamics_version": "cmg-rk4-v2",
+            "plant_profile": plant_profile, "inertia_kg_m2": self.inertia.tolist(),
+            "momentum_per_rotor_Nms": self.rotor_h_dyn,
             "mission": "cmg_attitude_hold", "hold_seconds": self.hold_seconds,
             "hold_samples": self.hold_samples, "agent_hz": self.agent_hz,
             "attitude_tol_rad": self.success_att_tol, "rate_tol_rad_s": self.success_omega_tol,

@@ -37,7 +37,7 @@ def test_terminal_physics_and_scoring():
         obs, reward, term, trunc, extras = env.step(action)
         total += reward
     assert obs["policy"].dtype == reward.dtype == torch.float32
-    assert not term.any() and trunc.all() and not extras["time_outs"].any()
+    assert term.all() and not trunc.any() and not extras["time_outs"].any()
     assert (env.completed_episodes == 1).all()
     assert env.completed_successes[0].item() == 0
     assert env.completed_successes[5:].all()
@@ -46,8 +46,11 @@ def test_terminal_physics_and_scoring():
     assert abs(metrics["apo_drift_km"][0]) < 1e-6
     expected = action[:5].double().abs().sum(1) * 49800 * 0.01 / (4000*9.80665)
     torch.testing.assert_close(metrics["propellant_kg"][:5], expected, rtol=0, atol=1e-10)
-    torch.testing.assert_close(env.completed_returns, metrics["terminal_reward"], rtol=0, atol=1e-11)
-    torch.testing.assert_close(total, metrics["terminal_reward"], rtol=0, atol=1e-7)
+    outcome = 2*env.completed_successes.double()-1
+    torch.testing.assert_close(env.completed_returns, outcome, rtol=0, atol=1e-11)
+    torch.testing.assert_close(total, outcome, rtol=0, atol=1e-7)
+    diagnostic = 0.1*(metrics["perigee_raise_km"]-metrics["apo_drift_km"])-20*metrics["propellant_kg"]
+    torch.testing.assert_close(diagnostic, metrics["terminal_reward"])
     reference = propagate(substeps=60, n=n)
     np.testing.assert_allclose(metrics["perigee_raise_km"][5:]*1000, reference[:, 0], rtol=0, atol=.002)
     np.testing.assert_allclose(metrics["apo_drift_km"][5:]*1000, abs(reference[:, 1]), rtol=0, atol=.002)
@@ -85,3 +88,70 @@ def test_shared_budget_and_historical_profile(variant):
     torch.testing.assert_close(old.budget.cap(obs, u), u)
     ctrl.reset_idx(torch.tensor([True, False, False]))
     assert ctrl.budget.initial_mass.tolist() == [0, 100, 100]
+
+
+@pytest.mark.parametrize("profile", ["engineering", "casas_2022_train"])
+def test_dop853(profile, record_property):
+    from environments.satellite.orbit_transfer.validate_transfer import compare_dop853
+    error = compare_dop853(profile)
+    for key, value in error.items():
+        record_property("peak_" + key, value)
+    assert error["position_m"] < 0.1
+    assert error["velocity_mps"] < 1e-4
+    assert error["mass_kg"] < 1e-9
+
+
+def test_literature_profile():
+    from algorithms.baselines.baselines import build_baseline
+    with pytest.raises(ValueError):
+        LowThrustTransferEnv(transfer_profile="casas_2022_train", domain_randomize=True)
+    env = LowThrustTransferEnv(num_envs=3, transfer_profile="casas_2022_train")
+    assert env.ra_ref == 11e6 and env.rp_ref == 9e6
+    assert env.cfg["benchmark"]["primary_metric"] == "terminal_reward"
+    assert env.obs_buf.abs().max() <= 1
+    for variant in (None, "edelbaum", "q_law"):
+        ctrl = build_baseline("transfer", env, variant)
+        obs = ctrl.budget.physical_observation(env.obs_buf)
+        torch.testing.assert_close(obs[:, 1:4], env.r.float(), atol=1, rtol=1e-6)
+        assert torch.isfinite(ctrl.actions(env.get_observations())).all()
+    for t in range(env.max_steps):
+        obs, rew, term, trunc, extra = env.step(torch.ones((3, 3)))
+        if t < env.max_steps-1:
+            assert not rew.any()
+    assert extra["terminal_observations"]["policy"][:, 0].eq(1).all()
+    torch.testing.assert_close(rew, env.completed_metrics["terminal_reward"].float())
+
+
+def test_bc_return_and_policy_update():
+    from algorithms.warmstart.bc_warmstart import collect_expert, returns_to_go
+    env = LowThrustTransferEnv(num_envs=4, domain_randomize=False,
+                               transfer_criteria={"min_perigee_raise_m": 1e6})
+    # Include a failed full mission so its valid return cannot be silently
+    # discarded as a rollout cut by the warm-start critic.
+    obs, acts, rewards, dones, terms, successes = collect_expert(env, steps=env.max_steps)
+    assert dones[-1].all() and not dones[:-1].any()
+    assert not successes.any()
+    empirical, valid = returns_to_go(rewards, dones, gamma=1.0, terminated=terms | successes)
+    assert valid.all()
+    torch.testing.assert_close(empirical[0], 2*successes[-1].float()-1, atol=2e-6, rtol=0)
+    actor = torch.nn.Sequential(torch.nn.Linear(8, 3), torch.nn.Tanh())
+    opt = torch.optim.Adam(actor.parameters(), lr=1e-3)
+    scale = obs.abs().amax((0, 1)).clamp_min(1)
+    loss = (actor(obs/scale)-acts).square().mean()
+    opt.zero_grad()
+    loss.backward()
+    assert all(torch.isfinite(p.grad).all() for p in actor.parameters())
+    opt.step()
+    with torch.no_grad():
+        _, reward, _, _, _ = env.step(actor(env.obs_buf/scale))
+    assert torch.isfinite(reward).all()
+
+
+def test_early_violation_is_failure():
+    env = LowThrustTransferEnv(num_envs=2, domain_randomize=False)
+    _, first, *_ = env.step(torch.ones((2, 3)))
+    first = first.clone()
+    env.m.fill_(0.9)
+    _, last, term, trunc, _ = env.step(torch.zeros((2, 3)))
+    assert term.all() and not trunc.any()
+    torch.testing.assert_close(first+last, -torch.ones(2))

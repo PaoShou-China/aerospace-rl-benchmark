@@ -82,6 +82,7 @@ TRAIN_MODULES = {
 
 
 EVAL_ENVS = 1024
+CONTACT_METRICS = {"touch_speed", "touch_ang_vel", "touch_tilt", "touch_xy_error_m"}
 
 
 def _require(condition, message):
@@ -177,6 +178,33 @@ def validate_eval(path, task, es, env_kwargs, variant=None, *, policy=False):
                  and type(row.get("success")) is bool and type(row.get("episode_return")) in (int, float),
                  f"invalid replica {i}")
     _require(sum(row["success"] for row in rows) == n, "replica count mismatch")
+    counts = rep.get("metric_counts")
+    _require(isinstance(counts, dict) and counts and
+             all(type(v) in (int, float) for v in counts.values()), "invalid metric counts")
+    if CONTACT_METRICS.intersection(counts):
+        _require(0 <= counts.get("pad_touch_rate", -1) <= EVAL_ENVS, "invalid touch denominator")
+    from scripts.first_episode import lower_tail
+    tails = rep.get("metric_tails")
+    _require(isinstance(tails, dict) and tails.keys() == counts.keys(), "missing metric tails")
+    for row in rows:
+        values = row.get("metrics")
+        _require(isinstance(values, dict), "missing physical measurements")
+        if "pad_touch_rate" in counts:
+            _require(values.get("pad_touch_rate") in (0, 1), "invalid touch indicator")
+        expected_keys = counts.keys() if values.get("pad_touch_rate") else counts.keys() - CONTACT_METRICS
+        _require(values.keys() == expected_keys and all(type(v) in (float, int) for v in values.values()),
+                 "invalid measurement row")
+    for key, total in counts.items():
+        series = [row["metrics"][key] for row in rows if key in row["metrics"]]
+        _require(sum(series) == total, f"inconsistent sum of {key}")
+        expected_tail = dict(n=len(series), lower_mean_05=lower_tail(series),
+                             upper_mean_05=-lower_tail([-x for x in series]) if series else None)
+        _require(tails[key] == expected_tail, f"inconsistent tails of {key}")
+    ordered = sorted(row["episode_return"] for row in rows)
+    mass = 0.05 * EVAL_ENVS
+    k = int(mass)
+    expected = (sum(ordered[:k]) + (mass - k) * ordered[k]) / mass
+    _require(rep.get("return_lower_cvar_05") == expected, "invalid return tail")
     return rep
 
 
@@ -349,13 +377,13 @@ def _runner_template(task, method, seed, out, bc_src):
 # --------------------------------------------------------------------------- #
 # 评估阶段
 # --------------------------------------------------------------------------- #
-def _eval_one(job):
+def _eval_one(job, *, output=None):
     """评估一个训练好的 checkpoint 在指定 eval seed 下的表现。"""
     task, method, seed, eval_seed = job
-    run_dir = OUT_ROOT / task / method / f"seed_{seed}"
+    run_dir = (output or OUT_ROOT) / task / method / f"seed_{seed}"
     report = run_dir / f"eval_seed_{eval_seed}.json"
     _, env = validate_train(run_dir, task, method, seed)
-    _require(env == frozen_config(OUT_ROOT / task, task)["env_kwargs"], "frozen environment mismatch")
+    _require(env == frozen_config((output or OUT_ROOT) / task, task)["env_kwargs"], "frozen environment mismatch")
     if _cached(report, validate_eval, report, task, eval_seed, env, policy=True):
         return
     cmd = [
@@ -372,13 +400,13 @@ def _eval_one(job):
 # --------------------------------------------------------------------------- #
 # 基线阶段
 # --------------------------------------------------------------------------- #
-def _baseline_one(job):
+def _baseline_one(job, *, output=None):
     """跑经典控制器基线（default + 2 变体）。"""
     task, variant, eval_seed = job
     name = variant or "default"
-    out = OUT_ROOT / task / "baselines" / name / f"seed_{eval_seed}"
+    out = (output or OUT_ROOT) / task / "baselines" / name / f"seed_{eval_seed}"
     expected = out / (f"baseline_{variant}.json" if variant else "baseline.json")
-    root = OUT_ROOT / task
+    root = (output or OUT_ROOT) / task
     env = frozen_config(root, task)["env_kwargs"]
     if _cached(expected, validate_eval, expected, task, eval_seed, env, variant):
         return

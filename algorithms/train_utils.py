@@ -475,6 +475,14 @@ def run_training(
         cands = sorted(out.glob("model_*.pt"), key=lambda p: int(p.stem.split("_")[1]))
         ckpt = cands[-1] if cands else out / "checkpoint.pt"
         if ckpt.exists():
+            from algorithms.controller_inputs import TASKS
+            if task in TASKS:
+                saved = json.loads((out / "config.json").read_text())
+                current = {**env_kwargs, **getattr(base_env, "benchmark_env_kwargs", {})}
+                if (saved.get("task_id") != task
+                        or saved.get("env_kwargs") != json.loads(json.dumps(current))
+                        or saved.get("benchmark") != json.loads(json.dumps(base_env.cfg.get("benchmark")))):
+                    raise ValueError("Cannot resume across task, reward, dynamics or profile changes")
             runner.load(str(ckpt))
             print(f"resumed from {ckpt}", flush=True)
             resumed = True

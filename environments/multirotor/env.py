@@ -2,10 +2,10 @@
 
 Task: reach a sequence of 4 waypoints sampled in a 5 m flight dome (spawn at
 (0, 0, 1)). Failure (termination): ground contact or |p| > 5 m; success:
-reaching all waypoints before the 800-step (20 s) limit. Waypoint geometry
-follows the upstream PyFlyt QuadXWaypointsEnv (WaypointHandler): polar
-sampling with distance in [1, 0.9*dome] and a floor on target altitude;
-capture radius is the upstream goal_reach_distance = 0.2 m.
+reaching all waypoints before the 800-step (20 s) limit. The benchmark uses
+1.5–4.8 m radial draws and a 0.4 m height floor. The optional pyflyt_v3
+preset uses the upstream 1–4.5 m draw, 0.1 m floor and 300 steps at 30 Hz.
+Both use the upstream 0.2 m capture radius.
 
 Reward redesign (mirrors FixedwingWaypointsEnv, 2026-10-23): the upstream
 shaped reward (-0.1/step + clamp_min(0) progress + 0.1/d + 100 on reach /
@@ -31,7 +31,9 @@ import math
 import torch
 from tensordict import TensorDict
 from environments.common.plant import TensorPlant
-from environments.common.waypoint_audit import TraversalMetrics, capture_event, sample_courses
+from environments.common.waypoint_audit import (
+    TraversalMetrics, WaypointParameters, capture_event, resolve_course, sample_courses,
+)
 from environments.common.dynamics import COMPUTE_DTYPE, euler, inverse_rotate, quat_from_euler
 from algorithms.baselines.baselines import QuadXSE3Baseline
 from environments.common.residual import ResidualActionMixin
@@ -148,6 +150,7 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         warmup_iterations=None,
         aero="legacy",
         waypoint_sampling="legacy",
+        waypoint_preset="benchmark",
     ):
         """Initialize the QuadX waypoints environment.
 
@@ -156,13 +159,24 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         randomization counters), and optionally wire in a wind disturbance.
         Finalizes with a reset().
         """
+        self.course = resolve_course(
+            "quadx", waypoint_preset, waypoint_sampling,
+            WaypointParameters(WAYPOINT_MIN_RADIUS, WAYPOINT_MAX_RADIUS,
+                               WAYPOINT_MIN_HEIGHT, CAPTURE_RADIUS, 40, 20),
+        )
+        self.benchmark_env_kwargs = dict(
+            waypoint_preset=waypoint_preset, waypoint_sampling=waypoint_sampling
+        )
+        self.agent_hz = self.course.policy_hz
         self.num_envs = num_envs
         self.task_cfg = {
             "vehicle": "quadx",
             "num_envs": num_envs,
             "backend": backend,
             "implementation": "fully_tensorized",
-            "task_defaults": "PyFlyt 0.29.0",
+            "task_defaults": waypoint_preset,
+            "waypoint_preset": waypoint_preset,
+            "waypoint_parameters": dict(self.course._asdict()),
         }
         # Raw policy actions live in [-1, 1] and are mapped onto the original
         # physical action bounds by _scale_actions, mirroring the official
@@ -198,15 +212,14 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
                 velocity_sigma=0.05,
                 position_sigma=0.05,
                 bias_step=2e-4,
-                dt=1.0 / 40.0,
+                dt=1.0 / self.agent_hz,
                 # A 40 Hz policy with a full 25 ms transport delay is too
                 # destabilising for the 27 g airframe; keep the noise/bias but
                 # zero the transport lag for this task.
                 latency=0,
             )
-        self.agent_hz = 40
         self.inner_steps = int(self.plant.control_hz // self.agent_hz)
-        self.max_steps = 800
+        self.max_steps = self.agent_hz * self.course.duration_s
         self.max_episode_length = self.max_steps + 2
         self.num_actions = 4
         self.action_low = torch.tensor(
@@ -267,7 +280,7 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         self.cfg = dict(self.task_cfg)
         self.waypoint_sampling = waypoint_sampling
         self.cfg["waypoint_sampling"] = waypoint_sampling
-        self.traversal = TraversalMetrics(self, CAPTURE_RADIUS)
+        self.traversal = TraversalMetrics(self, self.course.capture_m)
         self.cfg["aero"] = aero
         self.cfg["realism_version"] = self.plant.realism_version
         self._init_wind(num_envs, seed, steady_wind, dryden, severity)
@@ -438,7 +451,7 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         collision = self.plant.ground_contact
         bounds = p.norm(dim=-1) > self.bounds_radius
         self.traversal.record(self, active, p, v, vb)
-        reached = capture_event(self.new_distance, CAPTURE_RADIUS, collision, bounds)
+        reached = capture_event(self.new_distance, self.course.capture_m, collision, bounds)
         self.target_index += (reached & active).to(torch.long)
         complete = self.target_index >= NUM_TARGETS
         term = collision | bounds
@@ -666,8 +679,8 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         # upstream WaypointHandler polar sampling: distance in [1, 0.9*dome],
         # altitude |r cos(phi)| floored at WAYPOINT_MIN_HEIGHT
         targets = sample_courses(
-            self.plant.rng, mask, WAYPOINT_MIN_RADIUS, WAYPOINT_MAX_RADIUS,
-            WAYPOINT_MIN_HEIGHT, CAPTURE_RADIUS, self.waypoint_sampling,
+            self.plant.rng, mask, self.course.min_radius_m, self.course.max_radius_m,
+            self.course.floor_m, self.course.capture_m, self.waypoint_sampling,
         )
         self.targets.copy_(torch.where(mask[:, None, None], targets, self.targets))
         legs = (self.targets[:, 1:] - self.targets[:, :-1]).norm(dim=-1)

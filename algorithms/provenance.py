@@ -39,7 +39,7 @@ def revision():
 def metadata(env, task, seed, backend, start, config, checkpoint=None):
     import torch
     versions = {"python": platform.python_version(), "cuda": torch.version.cuda}
-    for package in ("torch", "genesis-world", "rsl-rl-lib", "tensordict", "numpy"):
+    for package in ("torch", "genesis-world", "rsl-rl-lib", "tensordict", "numpy", "scipy"):
         try:
             versions[package] = version(package)
         except PackageNotFoundError:
@@ -58,6 +58,9 @@ def metadata(env, task, seed, backend, start, config, checkpoint=None):
     contract = dict(task=task, seed=seed, num_envs=env.num_envs,
                     domain_randomize=getattr(env, "_domain_randomize", None) or False,
                     benchmark=env.cfg.get("benchmark"), policy_dt=dt,
+                    waypoint_parameters=env.cfg.get("waypoint_parameters"),
+                    waypoint_sampling=env.cfg.get("waypoint_sampling"),
+                    waypoint_preset=env.cfg.get("waypoint_preset"),
                     physics_dt=physics_dt, aero=env.cfg.get("aero"), wind=env.cfg.get("wind"),
                     substeps=substeps or (round(dt / physics_dt) if dt and physics_dt else None),
                     horizon=getattr(env, "max_steps", None),
@@ -65,7 +68,7 @@ def metadata(env, task, seed, backend, start, config, checkpoint=None):
     return dict(**start, task_id=task, seed=seed, backend=backend, versions=versions,
                 config_hash=digest(config) if config.exists() else None,
                 checkpoint_hash=digest(checkpoint) if checkpoint else None,
-                runtime_contract=contract, protocol_version="validation-2")
+                runtime_contract=contract, protocol_version="validation-3")
 
 
 def initial_hash(env, obs):

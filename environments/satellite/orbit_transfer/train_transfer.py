@@ -3,10 +3,8 @@
 
 Two-body point-mass dynamics with a 3-axis 10 mN electric-propulsion thruster
 (pure-tensor RK4, 10 s substeps, dt = 300 s): raise perigee over 166 steps
-(~5 orbits). The training reward is the exact potential-based telescoping
-decomposition of the reference terminal score 1e-4 * (-|dra| + drp + 2e5 * dm),
-so every step carries immediate credit and the episode return still equals the
-terminal R. Success uses the three independent transfer-v2 thresholds.
+(~5 orbits). The default shaped return is +1 for mission success and
+-1 for failure. The optional casas_2022_train profile uses sparse Eq. (1).
 
 Self-contained entry: every run parameter is hard-coded below, no CLI
 arguments. Edit the constants and run `python train_transfer.py`.
@@ -76,6 +74,8 @@ def main(**overrides):
         **PPO_OVERRIDES,
     )
     kwargs.update(overrides)
+    if kwargs["gamma"] != 1.0:
+        raise ValueError("Undiscounted transfer training requires gamma=1")
     run_training(TASK, LowThrustTransferEnv, **kwargs)
 
 

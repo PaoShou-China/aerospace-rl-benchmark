@@ -338,6 +338,8 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         self.ep_max_dropout = zeros(num_envs)
         self.ep_ref_err = zeros(num_envs)
         self.ep_full_sq = zeros(num_envs)
+        self.ep_slant_range = zeros(num_envs)
+        self.ep_off_nadir = zeros(num_envs)
         self.ep_recoveries = zeros(num_envs)
         self.ep_recovery_steps = zeros(num_envs)
         self.ep_visible_steps = zeros(num_envs)
@@ -352,6 +354,8 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
             "max_dropout_seconds",
             "track_error",
             "full_track_rmse_m",
+            "mean_target_range_m",
+            "mean_off_nadir_deg",
             "recoveries",
             "recovered_dropout_seconds",
             "unrecovered_dropout",
@@ -370,6 +374,11 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         self.extras = dict()
         self.cfg = dict(self.task_cfg)
         self.cfg["max_dropout_s"] = max_dropout_s
+        self.cfg["visibility_geometry"] = dict(
+            half_angle_deg=FOV_HALF_DEG, min_range_m=SENSOR_RANGE_MIN,
+            max_range_m=SENSOR_RANGE_MAX, visible_fraction=SUCCESS_VISIBLE_FRACTION,
+            camera="world_nadir", occluders=OCCLUDERS,
+        )
         self.controller_design = {}
         apply_static_perturbation(self, param_mismatch)
         self._dr_counter = 0
@@ -556,6 +565,8 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
                 max_dropout_seconds=self.ep_max_dropout * self.dt,
                 track_error=self.ep_ref_err / self.ep_visible_steps.clamp_min(1),
                 full_track_rmse_m=(self.ep_full_sq / lengths).sqrt(),
+                mean_target_range_m=self.ep_slant_range / lengths,
+                mean_off_nadir_deg=(self.ep_off_nadir / lengths).rad2deg(),
                 recoveries=self.ep_recoveries,
                 recovered_dropout_seconds=self.ep_recovery_steps * self.dt,
                 unrecovered_dropout=self.ep_dropout > 0,
@@ -668,6 +679,10 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         # Truth-based diagnostics never feed observations or rewards. Count
         # missed frames in whole ticks to avoid dropout threshold drift.
         self.ep_full_sq += torch.where(self._active0, ref_err.square(), 0.0)
+        separation = p - self.target_pos
+        angle = torch.atan2(separation[:, :2].norm(dim=-1), separation[:, 2])
+        self.ep_slant_range += torch.where(self._active0, separation.norm(dim=-1), 0.0)
+        self.ep_off_nadir += torch.where(self._active0, angle, 0.0)
         recovered = vis_eff & (self.ep_dropout > 0)
         self.ep_recoveries += recovered.to(COMPUTE_DTYPE)
         self.ep_recovery_steps += torch.where(recovered, self.ep_dropout, 0.0)
@@ -844,6 +859,8 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         self.ep_max_dropout.masked_fill_(mask, 0.0)
         self.ep_ref_err.masked_fill_(mask, 0.0)
         self.ep_full_sq.masked_fill_(mask, 0.0)
+        self.ep_slant_range.masked_fill_(mask, 0.0)
+        self.ep_off_nadir.masked_fill_(mask, 0.0)
         self.ep_recoveries.masked_fill_(mask, 0.0)
         self.ep_recovery_steps.masked_fill_(mask, 0.0)
         self.ep_visible_steps.masked_fill_(mask, 0.0)

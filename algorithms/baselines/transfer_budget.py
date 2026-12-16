@@ -6,6 +6,7 @@ import torch
 
 class TransferBudget:
     def __init__(self, controller, env, legacy):
+        self.obs_scale = env.obs_scale.float() if env.obs_scale is not None else None
         self.enabled = not legacy
         self.initial_mass = torch.zeros(env.num_envs, device=env.device, dtype=torch.float64)
         if legacy:
@@ -20,6 +21,10 @@ class TransferBudget:
         self.margin = 4*a*a*(1-e)/h * dv
         self.raise_m = env.criteria.min_perigee_raise_m + self.margin
         self.target_m = env.rp_ref + self.raise_m
+
+    def physical_observation(self, observation):
+        """Undo only the public observation transform of the literature profile."""
+        return observation if self.obs_scale is None else observation * self.obs_scale
 
     def cap(self, observation, command):
         if not self.enabled:
@@ -41,5 +46,5 @@ class TransferBudget:
     def config(self):
         if not self.enabled:
             return {"profile": "historical"}
-        return {"profile": "transfer-v2", "max_propellant_kg": self.limit,
+        return {"profile": "transfer-v2" if self.obs_scale is None else "transfer-casas-2022-train", "max_propellant_kg": self.limit,
                 "reference_margin_m": self.margin}

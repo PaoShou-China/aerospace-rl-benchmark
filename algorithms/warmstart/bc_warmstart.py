@@ -404,7 +404,9 @@ def collect_expert(env, steps=None, *, performance=False):
     if performance:
         from algorithms.warmstart.performance import prepare_collection
         prepare_collection(env)
-    ctrl = env.conventional_controller(env, design=getattr(env, "controller_design", None))
+    from algorithms.controller_inputs import nominal_inputs, policy_only
+    inputs = nominal_inputs(env)
+    ctrl = env.conventional_controller(inputs, design=getattr(inputs, "controller_design", None))
     obs = env.get_observations()
     N, A = env.num_envs, env.num_actions
     T = steps
@@ -422,7 +424,7 @@ def collect_expert(env, steps=None, *, performance=False):
         if not torch.isfinite(obs['policy']).all():
             raise FloatingPointError(f"Invalid expert observation at step {t}")
         with torch.no_grad():
-            expert = ctrl.actions(obs)
+            expert = ctrl.actions(policy_only(obs))
         if expert.shape != (N, A) or expert.device != torch.device(env.device):
             raise ValueError(f'expert action mismatch: shape {tuple(expert.shape)} '
                              f'on {expert.device} vs ({N}, {A}) on {env.device}')

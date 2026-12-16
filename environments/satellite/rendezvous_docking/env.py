@@ -4,18 +4,18 @@ RL environment format.
 Task reference: the SpaceGym docking / rendezvous benchmarks (Supreeth &
 Mehta, "SpaceGym: A Gymnasium-Based Benchmark for Deep Reinforcement
 Learning in Spacecraft Proximity Operations", CVPR 2026 Workshop on
-AI4Space, CC BY 4.0). No public reference implementation exists, so both
-tasks are reproduced parameter-for-parameter from the paper's Section 3.
+AI4Space, CC BY 4.0). The default benchmark adapts the task. Its settings are local
+choices and have not been independently matched to every paper parameter.
 
 Dynamics: Clohessy-Wiltshire-Hill linearized relative motion in the LVLH
 frame of a circular 400 km target orbit (a = 6778 km, m = 500 kg fixed,
-mu = 3.986e14, n ~ 1.13e-3 rad/s), integrated with the paper's symplectic
-Euler scheme at dt = 1 s (Algorithm 1), fully tensorized on one device
+mu = 3.986e14, n ~ 1.13e-3 rad/s), integrated with RK4 at dt = 1 s
+(legacy velocity-first Euler remains selectable), fully tensorized on one device
 (no engine, no gym).
 
 Docking: final approach from a 60-120 m separation; success requires
 < 1 m and < 0.1 m/s; failure beyond 200 m range or fuel exhaustion
-(2 kg budget: the paper's 50 kg cannot bind at Isp=300 s, where a
+(2 kg budget: a 50 kg budget cannot bind at Isp=300 s, where a
 full-thrust episode consumes < 3 kg); 500-step limit. Rendezvous:
 medium-range approach from 1000-1500 m to a < 10 m & < 0.5 m/s goal while
 avoiding a 5 m radius keep-out sphere; failure on keep-out violation,
@@ -111,7 +111,7 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
     def __init__(self,num_envs=64,backend='cpu',seed=7,
                  residual=False,init_range=None,init_vmax=None,plant_kwargs=None,
                  param_mismatch=None,domain_randomize=False,expose_resources=False,
-                 hold_seconds=0.0):
+                 hold_seconds=0.0,plant_profile="benchmark",integrator="rk4"):
         if num_envs<1:raise ValueError('n must be positive')
         if backend not in ('cpu','gpu'):raise ValueError(backend)
         self.num_envs=num_envs
@@ -126,6 +126,15 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         if init_range is not None:self.init_range=tuple(float(x) for x in init_range)
         if init_vmax is not None:self.init_vmax=float(init_vmax)
         plant_kwargs=dict(plant_kwargs or {})
+        if plant_profile not in ("benchmark", "ucin_table_4_1"):
+            raise ValueError("unknown CWH plant_profile")
+        paper = plant_profile == "ucin_table_4_1"
+        if paper and (plant_kwargs or param_mismatch or domain_randomize is not False):
+            raise ValueError("Table 4.1 plant requires nominal constants and no perturbations")
+        if integrator not in ("euler", "rk4"):
+            raise ValueError("unknown CWH integrator")
+        self.plant_profile = plant_profile
+        self.integrator = integrator
         self.task_cfg={'vehicle':self.vehicle,'num_envs':num_envs,'backend':backend,
                        'implementation':'fully_tensorized',
                        'init_range':list(self.init_range),
@@ -144,6 +153,9 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         if plant_kwargs:
             self.task_cfg['plant_kwargs']=dict(plant_kwargs)
         self.n=math.sqrt(self.mu/self.sma**3)
+        if paper:
+            self.mass, self.f_max, self.n = 12., 1., .001027
+            self.sma = (self.mu / self.n**2)**(1/3)
         self.dt=1.                # integration step [s], Algorithm 1
         # progress-mode reference decel: 60% of the per-axis thrust authority,
         # matching the brake profile proven feasible by the scripted-guidance check
@@ -204,7 +216,14 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         if not 0 <= self.hold_seconds <= (self.max_steps - 1) * self.dt:
             raise ValueError("hold_seconds must fit the post-step observation horizon")
         self.hold_samples = 1 + math.ceil(self.hold_seconds / self.dt)
+        self.benchmark_env_kwargs = dict(
+            hold_seconds=self.hold_seconds, plant_profile=plant_profile, integrator=integrator,
+            expose_resources=self.expose_resources
+        )
         self.task_cfg["benchmark"] = {
+            "dynamics_version": "cwh-rk4-v2" if integrator == "rk4" else "cwh-euler-v1",
+            "plant_profile": plant_profile, "integrator": integrator,
+            "mass_kg": self.mass, "thrust_per_axis_N": self.f_max, "mean_motion_rad_s": self.n,
             "mission": "terminal_approach_3dof" if self.keep_out is None else "rendezvous_shell",
             "position_tol_m": self.pos_goal, "speed_tol_m_s": self.vel_goal,
             "keep_out_m": self.keep_out, "fuel_budget_kg": self.fuel0,
@@ -232,6 +251,7 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
             "isp": self.isp,
             "mu": self.mu,
             "sma": self.sma,
+            "n": self.n,
             "g0": self.g0,
             "dt": self.dt,
         }
@@ -253,10 +273,21 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
                             -n2*p[:,2]+thrust[:,2]/self.mass),-1)
 
     def _integrate(self,thrust,mask):
-        """Symplectic Euler exactly as the paper's Algorithm 1."""
+        """Velocity-first Euler or fixed-step RK4 under held thrust."""
         acc=self._accel(self.p,self.v,thrust)
-        vn=self.v+acc*self.dt
-        pn=self.p+vn*self.dt
+        if self.integrator == "rk4":
+            h, p, v = self.dt, self.p, self.v
+            v2 = v + h/2 * acc
+            a2 = self._accel(p + h/2 * v, v2, thrust)
+            v3 = v + h/2 * a2
+            a3 = self._accel(p + h/2 * v2, v3, thrust)
+            v4 = v + h * a3
+            a4 = self._accel(p + h * v3, v4, thrust)
+            pn = p + h/6 * (v + 2*v2 + 2*v3 + v4)
+            vn = v + h/6 * (acc + 2*a2 + 2*a3 + a4)
+        else:
+            vn=self.v+acc*self.dt
+            pn=self.p+vn*self.dt
         fuel=thrust.norm(dim=-1)*self.dt/(self.isp*self.g0)
         self.v.copy_(torch.where(mask[:,None],vn,self.v))
         self.p.copy_(torch.where(mask[:,None],pn,self.p))
@@ -521,7 +552,7 @@ class SpaceDockingEnv(_CWHBase):
     pos_goal=1.
     vel_goal=.1
     range_fail=200.
-    fuel0=2.                  # paper's 50 kg never binds at Isp=300 s (max ~2.9 kg over 500 steps)
+    fuel0=2.                  # 50 kg never binds at Isp=300 s (max ~2.9 kg over 500 steps)
     keep_out=None
     pos_norm=100.
     vel_norm=1.
@@ -543,7 +574,7 @@ class SpaceDockingEnv(_CWHBase):
     chaser_nose_offset  = 0.543
     collision_tol       = 0.05
     # conventional controller: CWH-LQR terminal approach with range shield and
-    # capture net (baselines.py; exact symplectic discretization of the plant)
+    # capture net (baselines.py; Euler design model)
     conventional_controller=DockingCWHLQRBaseline
 
 

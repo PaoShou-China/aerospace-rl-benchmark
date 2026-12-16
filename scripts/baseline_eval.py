@@ -133,6 +133,7 @@ def main():
     env = ENVS[args.vehicle](
         num_envs=args.num_envs, backend=args.backend, seed=args.seed, **env_kwargs
     )
+    from algorithms.controller_inputs import policy_only
     controller = build_baseline(
         args.vehicle, env, args.baseline, design=getattr(env, "controller_design", None)
     )
@@ -144,7 +145,7 @@ def main():
     steps = 0
     with torch.no_grad():
         while steps < args.max_steps:
-            actions = controller.actions(obs)
+            actions = controller.actions(policy_only(obs))
             obs, _, term, trunc, _ = env.step(actions)
             reset_buf = term | trunc
             controller.reset_idx(reset_buf)

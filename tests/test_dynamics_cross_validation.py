@@ -212,9 +212,8 @@ def test_falcon9_rcs_torque_preserves_command_sign():
     assert float(mdot[0]) > 0
     # Engine lit: gimbal owns pitch/yaw, RCS is roll-only.
     tau_on, _ = rcs_torque_from_cmd(cmd, torch.ones(1, dtype=torch.bool), F9)
-    assert float(tau_on[0, 0]) < 0
-    assert float(tau_on[0, 1]) == 0.0
-    assert float(tau_on[0, 2]) == 0.0
+    # v1 body +Z is the longitudinal axis (falcon9_params.py, geometry).
+    torch.testing.assert_close(tau_on, torch.tensor([[0., 0., -100.]]))
 
 
 def test_falcon9_v1_baseline_uses_the_real_scale_fuel_mass():
@@ -239,9 +238,9 @@ def test_falcon9_v1_baseline_uses_the_real_scale_fuel_mass():
 def test_rocket_design_mass_is_the_spawn_load_not_full_capacity():
     from environments.common.plant import TensorPlant
 
-    plant = TensorPlant("rocket", 1, "cpu", rocket_benchmark="v2", warmup_iterations=0)
+    plant = TensorPlant("rocket", 1, "cpu", rocket_benchmark="v1", warmup_iterations=0)
     try:
-        expected = 138.2 + 0.05 * 410.9
+        expected = 25600.0 + 8500.0
         assert abs(plant.nominal_param("mass") - expected) < 0.1
     finally:
         plant.close()

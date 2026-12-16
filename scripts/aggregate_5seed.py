@@ -7,7 +7,7 @@ Reads results/5seed/:
 
 Statistics (protocol: fixed budget, no checkpoint selection):
     - per (task, method): success rate mean / std / min across the 5 training
-      seeds, each seed's value = mean over the 5 held-out eval seeds.
+      seeds, each seed's value = mean over the 5 evaluation seeds.
     - cost, dual caliber: mean interactions (transitions from run.json) and
       mean train wall-clock seconds.
     - optional sample-efficiency curves from the tensorboard event files
@@ -78,18 +78,60 @@ def _steps_to_threshold(steps, vals, frac=0.9):
     return None
 
 
-def aggregate(*, tasks=None, methods=None):
+def _metrics(reports):
+    """Pool counts over first episodes; compute return tails separately per cohort."""
+    counts = reports[0]["metric_counts"]
+    if any(rep["metric_counts"].keys() != counts.keys() for rep in reports):
+        raise ValueError("Inconsistent task metrics across cohorts")
+    totals = {k: sum(rep["metric_counts"][k] for rep in reports) for k in counts}
+    n = sum(rep["episodes_finished"] for rep in reports)
+    means = {}
+    for k, value in totals.items():
+        denom = totals["pad_touch_rate"] if k in protocol.CONTACT_METRICS else n
+        means[k] = value / denom if denom else None
+    tails = {}
+    for key in counts:
+        group = [rep["metric_tails"][key] for rep in reports if rep["metric_tails"][key]["n"]]
+        tails[key] = dict(nonempty_cohorts=len(group), **{
+            side: _mean([item[side] for item in group]) if group else None
+            for side in ("lower_mean_05", "upper_mean_05")})
+    return dict(task_metrics=means, metric_tail_cohort_means=tails, episodes=n,
+                return_lower_cvar_05_mean=_mean([rep["return_lower_cvar_05"] for rep in reports]))
+
+
+def _paired(tsum, methods):
+    reference = tsum["baselines"]["default"]["success_per_seed"]
+    for name in methods:
+        arm = tsum["methods"][name]
+        # One paired contrast per evaluation seed, averaging training replicates first.
+        arm["paired_delta_vs_default_by_eval_seed"] = [
+            _mean(column) - ref for column, ref in zip(zip(*arm["success_matrix"]), reference)]
+        if "ppo_scratch" in methods and name != "ppo_scratch":
+            delta = [a - b for a, b in zip(arm["success_per_seed"],
+                                          tsum["methods"]["ppo_scratch"]["success_per_seed"])]
+            arm["paired_delta_vs_scratch_by_train_seed"] = delta
+            arm["paired_delta_vs_scratch_std"] = _std(delta)
+
+
+def aggregate(*, tasks=None, methods=None, holdout=None):
     """Validate every requested cell before publishing any rates."""
+    base, eval_seeds = OUT_ROOT, EVAL_SEEDS
+    if holdout is not None:
+        base, eval_seeds, lock_digest = holdout
+        if len(set(eval_seeds)) != 5 or set(eval_seeds).intersection(TRAIN_SEEDS + EVAL_SEEDS):
+            raise ValueError("Expected five disjoint holdout seeds")
     tasks = TASKS if tasks is None else tasks
     methods = METHODS if methods is None else methods
     for selection, allowed in ((tasks, TASKS), (methods, METHODS)):
         if not selection or len(selection) != len(set(selection)) or not set(selection) <= set(allowed):
             raise ValueError("Select a nonempty, unique subset of registered tasks/methods")
     full = set(tasks) == set(TASKS) and set(methods) == set(METHODS)
-    destination = OUT_ROOT if full else OUT_ROOT / "subsets" / ("-".join(tasks) + "__" + "-".join(methods))
+    destination = base if full or holdout is not None else base / "subsets" / ("-".join(tasks) + "__" + "-".join(methods))
     destination.mkdir(parents=True, exist_ok=True)
     summary = {"git_commit": protocol._commit(), "methods": methods,
-               "train_seeds": TRAIN_SEEDS, "eval_seeds": EVAL_SEEDS, "tasks": {}}
+               "train_seeds": TRAIN_SEEDS, "eval_seeds": eval_seeds, "tasks": {}}
+    if holdout is not None:
+        summary["holdout_lock_sha256"] = lock_digest
     errors = []
 
     def checked(path, fn, *args, **kwargs):
@@ -100,7 +142,7 @@ def aggregate(*, tasks=None, methods=None):
             return None
 
     for task in tasks:
-        root = OUT_ROOT / task
+        root = base / task
         config = checked(root, protocol.frozen_config, root, task)
         if config is None:
             continue
@@ -115,9 +157,11 @@ def aggregate(*, tasks=None, methods=None):
             identity = {key: report[key] for key in ("scenario_hash", "runtime_contract", "backend")}
             if scenarios.setdefault(es, identity) != identity:
                 errors.append(f"{path}: unpaired initial states or runtime contract")
+            reports.append(report)
             rates.append(report["success_rate"])
 
         for method in methods:
+            reports, matrix = [], []
             per_seed, costs, sample_eff = [], [], []
             for seed in TRAIN_SEEDS:
                 folder = root / method / f"seed_{seed}"
@@ -128,17 +172,19 @@ def aggregate(*, tasks=None, methods=None):
                         errors.append(f"{folder}: mismatched training environment")
                     costs.append(run)
                 rates = []
-                for es in EVAL_SEEDS:
+                for es in eval_seeds:
                     path = folder / f"eval_seed_{es}.json"
                     rep = checked(path, protocol.validate_eval, path, task, es, env, policy=True)
                     collect_rate(path, es, rep, rates)
-                if len(rates) == len(EVAL_SEEDS):
+                if len(rates) == len(eval_seeds):
+                    matrix.append(rates)
                     per_seed.append(_mean(rates))
                     steps, vals = _success_tag(folder)
                     if vals:
                         sample_eff.append(_steps_to_threshold(steps, vals))
             if len(per_seed) == len(TRAIN_SEEDS):
                 tsum["methods"][method] = {
+                    **_metrics(reports), "success_matrix": matrix,
                     "success_per_seed": per_seed, "success_mean": _mean(per_seed),
                     "success_std": _std(per_seed), "success_min": min(per_seed),
                     "n_seeds": len(per_seed),
@@ -150,18 +196,22 @@ def aggregate(*, tasks=None, methods=None):
                     "steps_to_90pct_final": _mean(sample_eff) if len(sample_eff) == len(TRAIN_SEEDS) else None,
                 }
         for variant in config["variants"]:
+            reports = []
             name = variant or "default"
             rates = []
-            for es in EVAL_SEEDS:
+            for es in eval_seeds:
                 folder = root / "baselines" / name / f"seed_{es}"
                 path = folder / (f"baseline_{variant}.json" if variant else "baseline.json")
                 rep = checked(path, protocol.validate_eval, path, task, es, env, variant)
                 collect_rate(path, es, rep, rates)
-            if len(rates) == len(EVAL_SEEDS):
+            if len(rates) == len(eval_seeds):
                 tsum["baselines"][name] = {
+                    **_metrics(reports),
                     "success_per_seed": rates, "success_mean": _mean(rates),
                     "success_std": _std(rates), "success_min": min(rates), "n_eval_seeds": len(rates),
                 }
+        if not errors:
+            _paired(tsum, methods)
         summary["tasks"][task] = tsum
 
     failure = destination / "validation_errors.json"
@@ -183,9 +233,10 @@ def _write_report(summary, destination):
         "",
         f"Commit `{summary['git_commit']}`",
         "",
-        "Protocol: 5 training seeds (11/22/33/44/55), 5 held-out eval seeds",
-        "(1011/1022/1033/1044/1055), fixed budget per task, no checkpoint",
-        "selection. Each seed's success rate is the mean over the 5 eval seeds;",
+        f"Training seeds {summary['train_seeds']}. Evaluation seeds {summary['eval_seeds']}.",
+        f"Holdout lock `{summary['holdout_lock_sha256']}`" if "holdout_lock_sha256" in summary
+        else "Public evaluation matrix.",
+        "Each training seed's success rate is the mean over the 5 evaluation seeds.",
         "RL variability is across training seeds. Baseline variability is across evaluation seeds.",
         "Transitions and training time include online expert collection and BC fitting when used.",
         "",
@@ -212,6 +263,17 @@ def _write_report(summary, destination):
                     f"{wall / 3600:.2f} h" if wall else "--",
                 )
             )
+        lines += ["", "First-episode metrics and mean worst-5% return within each cohort", "",
+                  "| metric | " + " | ".join(name for name, _ in rows) + " |",
+                  "|---|" + "---|" * len(rows)]
+        metrics = sorted({key for _, d in rows for key in d["task_metrics"]})
+        for key in ["return_lower_cvar_05_mean", *metrics]:
+            values = [d.get(key, d["task_metrics"].get(key)) for _, d in rows]
+            lines.append(f"| {key} | " + " | ".join("--" if x is None else f"{x:.5g}" for x in values) + " |")
+        lines += ["", "Success differences against the default baseline, in evaluation seed order", ""]
+        for m in methods:
+            delta = tsum["methods"][m]["paired_delta_vs_default_by_eval_seed"]
+            lines.append(f"- {m} " + ", ".join(f"{x:+.4f}" for x in delta))
         se = {m: tsum["methods"][m].get("steps_to_90pct_final") for m in methods if tsum["methods"].get(m)}
         if any(v is not None for v in se.values()):
             lines += ["", "Sample efficiency (updates to 90% of the run's own final rolling success):"]

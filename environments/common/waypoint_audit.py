@@ -1,7 +1,52 @@
 """Geometry and per-replica physical diagnostics for four-point traversal tasks."""
 import math
+from typing import NamedTuple
 
 import torch
+
+
+class WaypointParameters(NamedTuple):
+    min_radius_m: float
+    max_radius_m: float
+    floor_m: float
+    capture_m: float
+    policy_hz: int
+    duration_s: int
+
+
+# Parameter-only comparison against PyFlyt's v3 task constructors and
+# WaypointHandler. Dynamics, rewards, reset states and RNG remain local.
+PYFLYT_V3 = {
+    "quadx": WaypointParameters(1., 4.5, .1, .2, 30, 10),
+    "fixedwing": WaypointParameters(1., 90., .5, 2., 30, 120),
+}
+
+
+def resolve_course(vehicle, preset, sampling, benchmark):
+    if sampling not in ("legacy", "separated"):
+        raise ValueError("unknown waypoint_sampling")
+    if preset == "benchmark":
+        return benchmark
+    if preset != "pyflyt_v3" or vehicle not in PYFLYT_V3:
+        raise ValueError("unsupported waypoint_preset for this vehicle")
+    if sampling != "legacy":
+        raise ValueError("pyflyt_v3 requires the original unconditioned sampling law")
+    return PYFLYT_V3[vehicle]
+
+
+def course_turn_deg(targets):
+    """Largest interior change of direction in degrees; 0 when no valid pair."""
+    legs = targets.diff(dim=1)
+    size = legs.norm(dim=-1)
+    directions = legs / size.clamp_min(1e-8).unsqueeze(-1)
+    cosine = (directions[:, 1:] * directions[:, :-1]).sum(-1).clamp(-1, 1)
+    valid = (size[:, 1:] > 1e-8) & (size[:, :-1] > 1e-8)
+    return torch.where(valid, cosine.acos().rad2deg(), 0.).amax(1)
+
+
+def airspeed(velocity, wind):
+    """Speed relative to the world-frame wind field, in m/s."""
+    return (velocity if wind is None else velocity - wind).norm(dim=-1)
 
 
 def sample_courses(rng, mask, low, high, floor, capture, mode):
@@ -40,9 +85,11 @@ class TraversalMetrics:
         self.seconds = torch.zeros_like(env.returns)
         self.path = torch.zeros_like(env.returns)
         self.speed = torch.zeros_like(env.returns)
+        self.air_distance = torch.zeros_like(env.returns)
         self.hybrid = hybrid
         names = ["episode_seconds", "flight_distance_m", "terminal_speed_mps",
-                 "minimum_leg_m", "inter_waypoint_distance_m", "adjacent_overlap"]
+                 "minimum_leg_m", "inter_waypoint_distance_m", "adjacent_overlap",
+                 "maximum_course_turn_deg", "mean_airspeed_mps"]
         if hybrid:
             self.fast = torch.zeros_like(env.returns)
             self.pusher = torch.zeros_like(env.returns)
@@ -53,6 +100,8 @@ class TraversalMetrics:
         self.prev.copy_(torch.where(mask[:, None], pos, self.prev))
         self.seconds.masked_fill_(mask, 0)
         self.path.masked_fill_(mask, 0)
+        self.air_distance.masked_fill_(mask, 0)
+        self.speed.masked_fill_(mask, 0)
         if self.hybrid:
             self.fast.masked_fill_(mask, 0)
             self.pusher.masked_fill_(mask, 0)
@@ -62,6 +111,8 @@ class TraversalMetrics:
         self.path.add_(torch.where(active, (pos - self.prev).norm(dim=-1), 0.0))
         self.prev.copy_(torch.where(active[:, None], pos, self.prev))
         self.seconds.add_(active * dt)
+        air_speed = airspeed(velocity, env.plant.wind)
+        self.air_distance.add_(torch.where(active, air_speed * dt, 0.0))
         if self.hybrid:
             self.fast.add_((active & (body_velocity[:, 0] >= 12.0)) * dt)
             self.pusher.add_(torch.where(active, env.action[:, 7] * dt, 0.0))
@@ -71,12 +122,14 @@ class TraversalMetrics:
     def finish(self, env, done):
         legs = env.targets.diff(dim=1).norm(dim=-1)
         shortest = legs.amin(dim=1)
+        duration = self.seconds.clamp_min(1e-8)
         values = dict(episode_seconds=self.seconds, flight_distance_m=self.path,
                       terminal_speed_mps=self.speed, minimum_leg_m=shortest,
                       inter_waypoint_distance_m=legs.sum(1),
+                      maximum_course_turn_deg=course_turn_deg(env.targets),
+                      mean_airspeed_mps=self.air_distance / duration,
                       adjacent_overlap=(shortest < 2 * self.capture))
         if self.hybrid:
-            duration = self.seconds.clamp_min(1e-8)
             values.update(forward_12mps_fraction=self.fast / duration,
                           pusher_command_mean=self.pusher / duration)
         for key, value in values.items():

@@ -276,7 +276,8 @@ class GainSchedulingVecEnv:
         self.gains = self._request_to_gains(policy_action)
         self._apply_gains(self.gains)
 
-        nominal = self.controller.actions(self._obs)
+        from algorithms.controller_inputs import policy_only
+        nominal = self.controller.actions(policy_only(self._obs))
         nominal = nominal.to(torch.float32)
         if not torch.isfinite(nominal).all():
             raise ValueError("controller produced a non-finite action after gain scheduling")

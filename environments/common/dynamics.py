@@ -95,7 +95,7 @@ def inverse_rotate(q, v):
 
 
 def euler(q):
-    """Return roll, pitch, yaw (XYZ intrinsic, radians) from quaternion ``[w,x,y,z]``."""
+    """Return roll, pitch, yaw (XYZ extrinsic, radians) from quaternion ``[w,x,y,z]``."""
     w, x, y, z = q.unbind(-1)
     return torch.stack(
         (
@@ -108,7 +108,7 @@ def euler(q):
 
 
 def quat_from_euler(rpy):
-    """Roll-pitch-yaw (XYZ intrinsic, PyBullet convention) to quaternion [w,x,y,z]."""
+    """Roll-pitch-yaw (XYZ extrinsic, PyBullet convention) to quaternion [w,x,y,z]."""
     roll, pitch, yaw = rpy.unbind(-1)
     # Half-angle trig: cos(r/2), sin(r/2), etc.  Multiplying cos/sin by 0.5
     # instead (as this line once did) yields a scaled, non-unit quaternion
@@ -163,7 +163,7 @@ class QuadDynamics:
         body_ang : (n, 3) tensor
             Current body-frame angular velocity.
         drag : bool
-            When True, apply linear body drag and angular drag.
+            When True, apply quadratic body drag and angular drag.
 
         Returns
         -------

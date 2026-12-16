@@ -2,7 +2,7 @@
 (SpaceRendezvousEnv).
 
 Clohessy-Wiltshire-Hill relative motion in the LVLH frame of a 400 km circular
-orbit (pure-tensor symplectic Euler, dt = 1 s): medium-range approach from
+orbit (pure-tensor RK4, dt = 1 s): medium-range approach from
 1000-1500 m to range < 10 m with speed < 0.5 m/s within 1000 steps, while
 avoiding the 5 m keep-out sphere around the target and the 2000 m failure
 bound.

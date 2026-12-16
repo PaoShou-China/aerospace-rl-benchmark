@@ -1,5 +1,7 @@
 > **2026-12-16 评测修订**　[新版协议与复现说明](docs/validation-v2.md)。旧表仅作历史记录。缩比模型的 512/512 不能用于全尺寸 v1，轨道转移和姿态保持等任务须按新判据重评。
 
+[G1 动力学与 G2 任务验收范围](docs/acceptance.md)
+
 <p align="center">
 <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><img src="docs/assets/aerospacerl-cover.webp" alt="AerospaceRL Benchmark" width="100%"></a>
 </p>

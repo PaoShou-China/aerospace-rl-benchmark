@@ -63,11 +63,14 @@ def cohort():
     from environments.satellite.orbit_transfer import eval_transfer_qlaw as q
     from algorithms.baselines.baselines import build_baseline
 
+    from algorithms.provenance import revision
     paths = ["algorithms/baselines/" + x for x in
              ("baselines.py", "variants_space.py", "transfer_budget.py")]
     paths += ["environments/satellite/orbit_transfer/" + x for x in
               ("env.py", "eval_transfer_qlaw.py", "validate_transfer.py")]
-    report = {"torch": str(torch.__version__), "seed": 7, "backend": "cpu",
+    paths.append("algorithms/controller_inputs.py")
+    report = {**revision(), "episodes_per_arm": 512, "domain_randomize": False,
+              "transfer_profile": "engineering", "torch": str(torch.__version__), "seed": 7, "backend": "cpu",
               "sha256": {k: hashlib.sha256((root/k).read_bytes()).hexdigest() for k in paths}}
     q.BACKEND = "cpu"
     for variant in (None, "q_law", "edelbaum", "coast"):
@@ -80,11 +83,67 @@ def cohort():
     return report
 
 
+
+def compare_dop853(profile="engineering", device="cpu"):
+    """Propagate identical, piecewise-constant actions through two solvers."""
+    from scipy.integrate import solve_ivp
+    import torch
+    from environments.satellite.orbit_transfer.env import LowThrustTransferEnv
+
+    env = LowThrustTransferEnv(num_envs=3, backend=device, seed=1843,
+                               transfer_profile=profile, domain_randomize=False)
+
+    def state():
+        return torch.cat((env.r, env.v, env.m[:, None]), dim=1).cpu().numpy().copy()
+
+    reference = state()
+    peaks = np.zeros(3)
+    for k in range(166):
+        # Coast, constant burn, and varying inertial commands in parallel.
+        u = np.array([[0, 0, 0], [1, 0, 0],
+                      [np.sin(k*.23), np.cos(k*.13), (-1)**k * .2]], dtype=np.float32)
+        force = .01 * u.astype(np.float64)
+
+        def rhs(t, flat):
+            y = flat.reshape(-1, 7)
+            r = y[:, :3]
+            gravity = -3.986004418e14*r/np.linalg.norm(r, axis=1, keepdims=True)**3
+            accel = gravity + force/y[:, 6:7]
+            mass_dot = -np.abs(force).sum(axis=1, keepdims=True)/(4000*9.80665)
+            return np.column_stack((y[:, 3:6], accel, mass_dot)).ravel()
+
+        result = solve_ivp(rhs, [0., 300.], reference.ravel(), method="DOP853",
+                           rtol=2e-13, atol=np.tile([1e-7]*3+[1e-10]*3+[1e-13], 3))
+        if not result.success:
+            raise RuntimeError(result.message)
+        reference = result.y[:, -1].reshape(-1, 7)
+        # The public step resets terminal states, so compare the actual tensor
+        # core immediately before auto-reset, including command 166.
+        term, trunc, *_ = env._step_core(torch.as_tensor(u, device=env.device))
+        if trunc.any() or not (term == (k == 165)).all():
+            raise RuntimeError(f"Unexpected episode boundary at {k}")
+        diff = state()-reference
+        peaks = np.maximum(peaks, [np.linalg.norm(diff[:, :3], axis=1).max(),
+                                   np.linalg.norm(diff[:, 3:6], axis=1).max(),
+                                   np.abs(diff[:, 6]).max()])
+    env.close()
+    return dict(zip(("position_m", "velocity_mps", "mass_kg"), map(float, peaks)))
+
+
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cohort", action="store_true", help="run CPU controller smoke tests")
-    if parser.parse_args().cohort:
+    parser.add_argument("--dop853", action="store_true", help="compare tensor RK4 to SciPy")
+    args = parser.parse_args()
+    if args.dop853:
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+        print(json.dumps({p: compare_dop853(p) for p in ("engineering", "casas_2022_train")},
+                         indent=2, allow_nan=False))
+        raise SystemExit(0)
+    if args.cohort:
         print(json.dumps(cohort(), indent=2, allow_nan=False))
         raise SystemExit(0)
     coast = propagate(burn=False)

@@ -13,8 +13,7 @@ Description
         xddot = 3 n^2 x + 2 n ydot + Fx / m
         yddot = -2 n xdot + Fy / m
         zddot = -n^2 z + Fz / m
-    integrated with the paper's symplectic Euler scheme at dt = 1 s
-    (Algorithm 1). At reset the initial position is a uniform sphere
+    integrated using RK4 at dt = 1 s by default. At reset the initial position is a uniform sphere
     direction scaled by the task's separation range and the initial
     velocity an independent uniform direction scaled to the task's
     |v0| bound. Fully tensorized: all replicas advance on one device,
@@ -83,8 +82,7 @@ References
     - Supreeth, H. S. G. & Mehta, "SpaceGym: A Gymnasium-Based Benchmark
       for Deep Reinforcement Learning in Spacecraft Proximity
       Operations", CVPR 2026 Workshop on AI4Space (CC BY 4.0) --
-      dynamics, task table and reward weights; reproduced from the
-      paper's Section 3 as no public reference implementation exists.
+      dynamics, task table and reward weights; adapted by the project.
     - Clohessy, W. H. & Wiltshire, R. S. (1960). "Terminal Guidance
       System for Satellite Rendezvous", Journal of the Aerospace
       Sciences, 27(9), 653-658 -- the linearized relative-motion model.

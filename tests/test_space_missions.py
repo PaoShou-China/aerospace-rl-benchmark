@@ -76,7 +76,10 @@ def test_docking_terminal_metrics(randomize):
     assert env.completed_successes.tolist() == [1, 0]
     assert env.completed_metrics["delta_v_m_s"][0].item() == pytest.approx(float(torch.as_tensor(dv).flatten()[0]))
     assert env.completed_metrics["propellant_kg"][0].item() == pytest.approx(float(torch.as_tensor(fuel).flatten()[0]))
-    assert env.completed_metrics["terminal_lateral_m"][0].item() == pytest.approx(0.)
+    # Along-track thrust generates a radial Coriolis displacement already
+    # in the first interval. The RK4 coefficient is n * a_y * dt^3 / 3.
+    radial = env.n * float(torch.as_tensor(dv).flatten()[0]) * env.dt**2 / 3
+    assert env.completed_metrics["terminal_lateral_m"][0].item() == pytest.approx(radial)
     assert env.delta_v.tolist() == [0., 0.]
 
 
@@ -99,7 +102,7 @@ def test_internal_gimbal_motion_preserves_total_momentum_norm(cmgs):
 def test_cwh_cross_track_free_motion_converges():
     import math
 
-    env = SpaceRendezvousEnv(1, domain_randomize=False)
+    env = SpaceRendezvousEnv(1, domain_randomize=False, integrator="euler")
     # Analytic z'' = -n² z. Hold final time fixed under step refinement.
     reference = 100 * math.cos(env.n * 500)
     errors = []

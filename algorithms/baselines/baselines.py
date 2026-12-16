@@ -2775,9 +2775,9 @@ class TransferGaussBaseline(Baseline):
             return v.expand(self.num_envs).clone() if v.shape[0] == 1 else v
 
         self.budget = TransferBudget(self, env, legacy)
-        default_target = 8.8e6 if legacy else self.budget.target_m
+        default_target = env.rp_ref + 300_000 if legacy else self.budget.target_m
         self.rp0 = _promote(self._param("rp0", default_target))
-        self.ra0 = _promote(self._param("ra0", 1.15e7))
+        self.ra0 = _promote(self._param("ra0", env.ra_ref))
         self.prop_cost = _promote(self._param("prop_cost", 2e5))
         self._target_rp_override = target_rp
 
@@ -2789,7 +2789,7 @@ class TransferGaussBaseline(Baseline):
         return {**self.budget.config(), "rp_ref_m": float(torch.as_tensor(target).flatten()[0])}
 
     def actions(self, obs):
-        o = _vec(obs).to(COMPUTE_DTYPE)
+        o = self.budget.physical_observation(_vec(obs).to(COMPUTE_DTYPE))
         r, v, m = o[:, 1:4], o[:, 4:7], o[:, 7:8]
         rm = r.norm(dim=-1, keepdim=True).clamp_min(1e-9)
         hvec = torch.linalg.cross(r, v, dim=-1)
@@ -2919,8 +2919,8 @@ class TransferQLawBaseline(Baseline):
         self.f_max = self._design_scalar("f_max", env.f_max)
         self.isp = self._design_scalar("isp", env.isp)
         self.g0 = self._design_scalar("g0", env.g0)
-        self.rp0 = 8.5e6  # transfer env fixed sma0=1e7, ecc0=0.15
-        self.ra_ref = 1.15e7  # apogee reference = initial apogee (transfer env)
+        self.rp0 = env.rp_ref
+        self.ra_ref = env.ra_ref
         self.budget = TransferBudget(self, env, legacy)
         default_target = self.rp0 + self.RP_RAISE if legacy else self.budget.target_m
         self.rp_ref = float(rp_ref) if rp_ref is not None else default_target
@@ -2989,7 +2989,7 @@ class TransferQLawBaseline(Baseline):
         return q.detach(), q_a.detach(), q_e.detach()
 
     def actions(self, obs):
-        o = _vec(obs).to(COMPUTE_DTYPE)
+        o = self.budget.physical_observation(_vec(obs).to(COMPUTE_DTYPE))
         r, v = o[:, 1:4], o[:, 4:7]
         rm = r.norm(dim=-1).clamp_min(1e-9)
         hvec = torch.linalg.cross(r, v, dim=-1)
@@ -4015,7 +4015,8 @@ def build_baseline(vehicle, env, variant=None, **controller_kwargs):
             raise KeyError(
                 f"no baseline variant {variant!r} for task {vehicle!r}; known: {known}"
             ) from None
-    return cls(env, **controller_kwargs)
+    from algorithms.controller_inputs import nominal_inputs
+    return cls(nominal_inputs(env, vehicle), **controller_kwargs)
 
 
 # The classical baselines double as the conventional (expert) policies for the BC

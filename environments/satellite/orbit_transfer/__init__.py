@@ -32,19 +32,17 @@ Observation Space (8,)
     remaining mass (1)]. Returned unnormalized, exactly as the reference.
 
 Reward
-    Dense potential-based shaping every step:
-    r_t = Phi(s_{t+1}) - Phi(s_t)
-    with Phi = 1e-4 * (-|ra - ra0| + (rp - rp0) + 2e5 * (m - mass0)),
-    radii in meters and mass in kg. Phi is zero at every reset, so the
-    episode sum equals the reference terminal reward exactly,
-    R = 1e-4 * (-|dra| + drp + 2e5 * dm) -- i.e. +0.1 per km of perigee
-    radius raised, -0.1 per km of |apogee radius drift|, -20 per kg of
-    propellant spent (the reference's Table I weights). R is recorded at
-    the 166-step limit in the Episode
-    metrics, but is not paid as a separate sparse grant.
+    The engineering profile uses gamma=1, terminal payoff 2*success-1
+    and changes in the potential 0.5*tanh(R). The potential is zero at
+    reset and termination. R is the original weighted objective from
+    Casas et al. and remains available as terminal_reward.
+
+    transfer_profile="casas_2022_train" selects a separate nominal point-mass
+    scenario with e=0.1, normalized observations and sparse terminal R.
+    See docs/transfer-validation.md for the exact differences.
 
 Episode End
-    Truncation: 166 control steps (49,800 s of mission time), the only
+    Termination: 166 control steps (49,800 s of mission time), the only
     reachable terminal. Success at the final state requires raising perigee
     by at least 10 km, keeping absolute apogee drift within 4 km and
     consuming at most 12 g. Custom transfer_criteria use SI units.
