@@ -9,10 +9,10 @@ Description
     initial mean anomaly is resampled uniformly on [-pi, pi] at every
     reset; the initial orbit otherwise is fixed (i = 60 deg, RAAN = 120
     deg, argument of perigee = 240 deg). The reachable delta-v budget is
-    ~15 m/s, so meaningful perigee raising requires phasing thrust near
-    perigee. Dynamics are two-body point-mass gravity (WGS84
+    ~8.63 m/s (maximum integrated thrust magnitude divided by mass), so meaningful perigee raising requires phasing thrust near
+    apogee. Dynamics are two-body point-mass gravity (WGS84
     mu = 3.986004418e14 m^3/s^2) plus constant thrust over each control
-    step, integrated with fixed-step RK4 at 10 s substeps, 30 substeps per
+    step, integrated in float64 with fixed-step RK4 at 10 s substeps, 30 substeps per
     control step (the reference uses Orekit adaptive Dormand-Prince
     8(5,3); per-revolution phase error here stays far below reward
     granularity). The propellant drain is the Tsiolkovsky rate scaled by
@@ -22,9 +22,9 @@ Description
     tensorized: all replicas advance on one device, no engine, no gym.
 
 Action Space (3,)
-    Thrust-direction commands in [-1, 1]^3, one per body axis; each axis
+    Thrust-direction commands in [-1, 1]^3, one per inertial axis; each axis
     delivers up to 10 mN of continuous thrust, giving a three-axis
-    acceleration of ~3e-4 m/s^2 at full burn.
+    acceleration of ~1.73e-4 m/s^2 at full burn.
 
 Observation Space (8,)
     float32, unbounded raw state, 'policy' TensorDict group:
@@ -40,17 +40,17 @@ Reward
     R = 1e-4 * (-|dra| + drp + 2e5 * dm) -- i.e. +0.1 per km of perigee
     radius raised, -0.1 per km of |apogee radius drift|, -20 per kg of
     propellant spent (the reference's Table I weights). R is recorded at
-    the 166-step limit as the success criterion and in the Episode
+    the 166-step limit in the Episode
     metrics, but is not paid as a separate sparse grant.
 
 Episode End
     Truncation: 166 control steps (49,800 s of mission time), the only
-    reachable terminal. Success is R > 0 at that final state (the
-    reference's is_success=True at any done is vacuous under
-    timeout-only termination), so completed_successes counts missions.
+    reachable terminal. Success at the final state requires raising perigee
+    by at least 10 km, keeping absolute apogee drift within 4 km and
+    consuming at most 12 g. Custom transfer_criteria use SI units.
     time_outs is all-False: the fixed horizon is a true terminal, which
     disables the rsl_rl gamma * V timeout bootstrap. Defensive
-    terminations (perigee below the WGS84 radius, non-positive orbital
+    terminations (perigee below the WGS84 radius, non-negative orbital
     energy, mass <= 1 kg) guard the metrics but are unreachable at the
     reference 10 mN thrust.
 
@@ -63,7 +63,7 @@ Difficulty
 References
     - gym-satellite-trajectory
       (github.com/zampanteymedio/gym-satellite-trajectory),
-      PerigeeRaisingEnv, reproduced parameter-for-parameter.
+      PerigeeRaisingEnv, adapted with the changes described above.
     - Casas, R., Carro, A. & Sanchez-Esguevillas, J. "Low-Thrust Orbital
       Transfer using Dynamics-Agnostic Reinforcement Learning"
       (arXiv:2211.08272, IEEE).

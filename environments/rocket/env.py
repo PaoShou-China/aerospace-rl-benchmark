@@ -1,17 +1,8 @@
-"""Rocket-Landing task: six-spherical-pad contact model with a sustained-landing
-(2 s) primary success metric; see docs/method/env-rocket-landing.md.
+"""Reusable booster landing with sampled two-second stability scoring.
 
-The instantaneous touch event below is still used for reward/diagnostics.
-Contact model and scoring do not change reward, fatal thresholds, initial
-distribution or interfaces.
-
-Rocket-Landing task: upstream-faithful port of PyFlyt 0.29.0.
-
-Task definition (reward, dynamics, episode logic, initial conditions) follows
-gym_envs/rocket_envs/rocket_landing_env.py + rocket_base_env.py of the bundled
-original_pyflyt reference verbatim; only the physics engine differs (Genesis
-rigid-body solver vs PyBullet), per the 2026-10-20 alignment decision: "the
-physics engine may differ, the reward function and dynamics model must match".
+The historical PyFlyt-based scaled task (v2) and full-scale task (v1)
+have distinct contracts. See docs/landing-validation.md. Reward events
+and first contact are tracked separately from primary success.
 
 Concretely, relative to the previous staged port (all measured/documented
 there), these upstream behaviours are KEPT:
@@ -278,7 +269,7 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         benchmark_version="v2",
         residual=False,
         param_mismatch=None,
-        domain_randomize=None,
+        domain_randomize=False,
         warmup_iterations=None,
         aero="legacy",
         measured_wind=None,
@@ -427,19 +418,23 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self._terminated_start = torch.zeros(num_envs, device=self.device, dtype=torch.bool)
         self._contact_any = torch.zeros(num_envs, device=self.device, dtype=torch.bool)
         self._contact_vz = torch.zeros(num_envs, device=self.device, dtype=COMPUTE_DTYPE)
-        # v2 success requires 0.5 s of continuous, low-rate pad contact rather
-        # than latching on the first touch.
+        # The enhanced v2 reward uses a 0.5 s dwell. Evaluation uses 2 s in both modes.
         self._touch_dwell_steps = max(int(round(0.5 * self.plant.control_hz)), 1)
         self.touch_dwell = torch.zeros(num_envs, device=self.device, dtype=torch.long)
         self.touch_speed = torch.zeros(num_envs, device=self.device, dtype=COMPUTE_DTYPE)
         self.touch_ang_vel = torch.zeros_like(self.touch_speed)
         self.touch_tilt = torch.zeros_like(self.touch_speed)
+        self.touch_xy_error = torch.zeros_like(self.touch_speed)
         self.completed_metrics = {
             "pad_touch_rate": torch.zeros_like(self.touch_speed),
             "nonfatal_touch_rate": torch.zeros_like(self.touch_speed),
             "touch_speed": torch.zeros_like(self.touch_speed),
             "touch_ang_vel": torch.zeros_like(self.touch_speed),
             "touch_tilt": torch.zeros_like(self.touch_speed),
+            "touch_xy_error_m": torch.zeros_like(self.touch_speed),
+            "fatal_collision_rate": torch.zeros_like(self.touch_speed),
+            "out_of_bounds_rate": torch.zeros_like(self.touch_speed),
+            "timeout_without_stability": torch.zeros_like(self.touch_speed),
         }
         for key in self.landing_metrics.values(self.complete, self.terminated):
             self.completed_metrics[key] = torch.zeros_like(self.touch_speed)
@@ -477,6 +472,11 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         }[benchmark_version]
         primary_metric = "ever_stable_2s"
         self.cfg["benchmark"] = dict(
+            task_id="RocketLanding-FullScale-v1" if self.f9_real else "RocketLanding-Scaled-v2",
+            aero=aero,
+            velocity_limit_m_s=self.landing_metrics.velocity_limit,
+            spin_limit_rad_s=self.landing_metrics.spin_limit,
+            tilt_limit_rad=self.landing_metrics.tilt_limit,
             version=benchmark_version,
             variation=variation,
             variation_ranges=VARIATIONS[variation],
@@ -522,6 +522,11 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self._domain_randomize = resolve_domain_randomize(domain_randomize, default_dr)
         self.cfg["domain_randomize"] = (
             dict(self._domain_randomize) if self._domain_randomize else None
+        )
+        self.cfg["benchmark"]["domain_randomize"] = self.cfg["domain_randomize"] or False
+        self.benchmark_env_kwargs.update(
+            aero=aero, domain_randomize=self.cfg["domain_randomize"] or False,
+            steady_wind=steady_wind, dryden=dryden, severity=severity,
         )
         self.residual = residual
         self._init_residual()
@@ -714,6 +719,7 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self.touch_flag |= new_touch
         self.touch_speed.copy_(torch.where(new_touch, speed0, self.touch_speed))
         self.touch_ang_vel.copy_(torch.where(new_touch, spin0, self.touch_ang_vel))
+        self.touch_xy_error.copy_(torch.where(new_touch, p[:, :2].norm(dim=-1), self.touch_xy_error))
         self.touch_tilt.copy_(torch.where(new_touch, tilt0, self.touch_tilt))
         # per-policy-step contact bookkeeping: any contact while active,
         # and the world descent speed at the FIRST contact inner step
@@ -798,13 +804,19 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self.completed_metrics["touch_speed"] += torch.where(landed, self.touch_speed, 0.0)
         self.completed_metrics["touch_ang_vel"] += torch.where(landed, self.touch_ang_vel, 0.0)
         self.completed_metrics["touch_tilt"] += torch.where(landed, self.touch_tilt, 0.0)
+        self.completed_metrics["touch_xy_error_m"] += torch.where(landed, self.touch_xy_error, 0.0)
+        self.completed_metrics["fatal_collision_rate"] += (done & self.fatal_collision).to(COMPUTE_DTYPE)
+        self.completed_metrics["out_of_bounds_rate"] += (done & self.out_of_bounds).to(COMPUTE_DTYPE)
+        self.completed_metrics["timeout_without_stability"] += (
+            done & self.truncated & ~primary
+        ).to(COMPUTE_DTYPE)
         # reward attribution at done: accumulate the per-episode component sums
         for k, buf in self.reward_components.items():
             self.completed_metrics[f"rew_{k}"] += torch.where(done, buf, 0.0)
         # snapshot for the step return: reset_idx below clears terminated/truncated
         term_out, trunc_out = self.terminated.clone(), self.truncated.clone()
 
-        time_outs = self.truncated & ~self.terminated & ~self.complete
+        time_outs = self.truncated & ~self.terminated & ~primary
         self._cache_terminal_observations()
         return term_out, trunc_out, done, time_outs, primary, landed, nonfatal_touch
 
@@ -971,6 +983,7 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self.landing_metrics.reset(mask)
         self.touch_flag.masked_fill_(mask, False)
         self.touch_dwell.masked_fill_(mask, 0)
+        self.touch_xy_error.masked_fill_(mask, 0)
         self.touch_speed.masked_fill_(mask, 0)
         self.touch_ang_vel.masked_fill_(mask, 0)
         self.touch_tilt.masked_fill_(mask, 0)

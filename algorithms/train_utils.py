@@ -405,6 +405,8 @@ def run_training(
     BC and fixed-schedule MLP Beta PPO. Collection/BC optimize their own
     phases; PPO is configured after BC and checkpoint loading.
     """
+    from algorithms.provenance import metadata, revision, write_json
+    source = revision()
     _t0 = time.perf_counter()
     torch.manual_seed(seed)
     root = Path(__file__).resolve().parents[1]  # repo root (this file: algorithms/train_utils.py)
@@ -430,7 +432,7 @@ def run_training(
     # Resuming optimization must not silently change its physics/score.
     if resume and env_cls.__name__ == "RocketLandingEnv" and (out / "config.json").exists():
         saved = json.loads((out / "config.json").read_text()).get("env_kwargs") or {}
-        for key, default in (("variation", "nominal"), ("agent_hz", 40)):
+        for key, default in (("benchmark_version", "v2"), ("aero", "legacy"), ("variation", "nominal"), ("agent_hz", 40)):
             value = saved.get(key, default)
             if key in env_kwargs and env_kwargs[key] != value:
                 raise ValueError(f"Cannot change {key} while resuming; start a separate run")
@@ -441,6 +443,9 @@ def run_training(
 
         configure_backend()
     env = env_cls(num_envs=num_envs, backend=backend, seed=seed, **env_kwargs)
+    # Freeze the resolved ranges, including an explicit False for nominal runs.
+    if hasattr(env, "_domain_randomize"):
+        env_kwargs["domain_randomize"] = copy.deepcopy(env._domain_randomize) or False
     base_env = env
     if env_wrapper is not None:
         # Residual / controller-prior experiments own a controller OUTSIDE the
@@ -484,6 +489,7 @@ def run_training(
         if hook_info:
             experiment_meta = dict(experiment_meta or {})
             experiment_meta["runner_init_hook"] = hook_info
+    cfg["task_id"] = task
     cfg["env_kwargs"] = dict(env_kwargs)
     cfg["env_kwargs"].update(getattr(env, "benchmark_env_kwargs", {}))
     if "benchmark" in env.cfg:
@@ -498,9 +504,12 @@ def run_training(
             "controller_design": getattr(env, "controller_design", {}),
             "variant": getattr(env, "variant", None),
             "authority": env.physics_limits(),
+            "residual_rho": env.residual_rho.detach().cpu().tolist(),
+            "residual_squash": env.residual_squash,
+            "phase_gate": getattr(env, "phase_gate", None),
         }
     # Persist the contract before training, including interrupted runs.
-    (out / "config.json").write_text(json.dumps(cfg, indent=2))
+    write_json(out / "config.json", cfg)
     _init_seconds = time.perf_counter() - _t0
     if bc_warmstart:
         if algo != "ppo":
@@ -841,7 +850,7 @@ def run_training(
         experiment_meta = dict(experiment_meta or {})
         experiment_meta["bc_anchor"] = dict(bc_anchor)
         cfg["experiment_meta"] = copy.deepcopy(experiment_meta)
-        (out / "config.json").write_text(json.dumps(cfg, indent=2))
+        write_json(out / "config.json", cfg)
         print(f"[anchor] frozen BC KL target enabled: {bc_anchor}", flush=True)
 
     improvement_schedule = any(
@@ -876,7 +885,7 @@ def run_training(
     if performance:
         from algorithms.performance import enable_performance
         cfg["performance"] = enable_performance(base_env, runner)
-        (out / "config.json").write_text(json.dumps(cfg, indent=2))
+        write_json(out / "config.json", cfg)
     if save_initial_checkpoint:
         # stage 0 = the initialization under test (random / BC / zero residual),
         # evaluated with the same protocol as every learned stage.
@@ -1197,14 +1206,17 @@ def run_training(
     run_json = dict(report)
     run_json["completed_episodes"] = int(sum(report["completed_episodes"]))
     run_json["completed_successes"] = int(sum(report["completed_successes"]))
-    (out / "run.json").write_text(json.dumps(run_json, indent=2))
     cfg["env_kwargs"] = dict(env_kwargs) if env_kwargs else {}
     cfg["env_kwargs"].update(getattr(env, "benchmark_env_kwargs", {}))
     if "benchmark" in env.cfg:
         cfg["benchmark"] = env.cfg["benchmark"]
     if isinstance(bc_warmstart, dict):
         cfg["bc_warmstart"] = bc_warmstart
-    (out / "config.json").write_text(json.dumps(cfg, indent=2))
+    write_json(out / "config.json", cfg)
+    identity = metadata(base_env, task, seed, backend, source, out / "config.json", out / "checkpoint.pt")
+    report.update(identity)
+    run_json.update(identity)
+    write_json(out / "run.json", run_json)
     print(json.dumps(report, indent=2), flush=True)
     env.close()
     return report

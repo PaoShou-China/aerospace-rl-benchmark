@@ -39,6 +39,7 @@ from scipy.optimize import linear_sum_assignment
 from scipy.signal import place_poles
 
 from algorithms.dtypes import COMPUTE_DTYPE
+from algorithms.baselines.transfer_budget import TransferBudget
 
 
 # --------------------------------------------------------------------------- #
@@ -2751,19 +2752,15 @@ class TransferGaussBaseline(Baseline):
     name = "gauss_tangential"
 
     # tunable gain space for online gain scheduling
-    # 2026-11-12 retune: the one-step greedy burn policy under-delivers the
-    # perigee raise near the horizon end, leaving the terminal objective
-    # R = (rp-rp0) - |ra-ra0| - 2e5 dm marginally negative in 26% of the
-    # episodes.  Aiming at a 300 km higher perigee (8.5e6 -> 8.8e6) turns the
-    # margin positive without changing the adjudicated objective: 74.0% ->
-    # 100% on seeds 7/13/21/101 (128 replicas each).
+    # Nominal transfer-v2 goal plus one command of headroom. The live
+    # constructor recomputes this for custom mission criteria.
     TUNABLE_PARAMS = {
-        "rp0": dict(low=7e6, high=1.0e7, default=8.8e6),
+        "rp0": dict(low=7e6, high=1.0e7, default=8510163.0),
         "ra0": dict(low=1.0e7, high=1.3e7, default=1.15e7),
         "prop_cost": dict(low=1e4, high=5e5, default=2e5, log=True),
     }
 
-    def __init__(self, env, target_rp=None, design=None):
+    def __init__(self, env, target_rp=None, design=None, *, legacy=False):
         super().__init__(env, design)
         self.mu, self.dt = env.mu, env.dt
         self.f_max = self._design_scalar("f_max", env.f_max)
@@ -2777,10 +2774,19 @@ class TransferGaussBaseline(Baseline):
             v = v.to(device=self.device, dtype=COMPUTE_DTYPE).reshape(-1)
             return v.expand(self.num_envs).clone() if v.shape[0] == 1 else v
 
-        self.rp0 = _promote(self._param("rp0", 8.8e6))
+        self.budget = TransferBudget(self, env, legacy)
+        default_target = 8.8e6 if legacy else self.budget.target_m
+        self.rp0 = _promote(self._param("rp0", default_target))
         self.ra0 = _promote(self._param("ra0", 1.15e7))
         self.prop_cost = _promote(self._param("prop_cost", 2e5))
         self._target_rp_override = target_rp
+
+    def reset_idx(self, mask):
+        self.budget.reset_idx(mask)
+
+    def config(self):
+        target = self.rp0 if self._target_rp_override is None else self._target_rp_override
+        return {**self.budget.config(), "rp_ref_m": float(torch.as_tensor(target).flatten()[0])}
 
     def actions(self, obs):
         o = _vec(obs).to(COMPUTE_DTYPE)
@@ -2828,7 +2834,7 @@ class TransferGaussBaseline(Baseline):
         else:
             trp = torch.as_tensor(self.rp0, device=o.device, dtype=o.dtype)
         s = torch.where(a * (1.0 - e) < trp.reshape(-1, 1), s, torch.zeros_like(s))
-        return (s * that).to(torch.float32)
+        return self.budget.cap(o, (s * that).to(torch.float32))
 
 
 # --------------------------------------------------------------------------- #
@@ -2891,8 +2897,8 @@ class TransferQLawBaseline(Baseline):
     direction rotated from the orbital (RSW) frame to inertial,
     u = u_r r^ + u_t t^ with t^ = h^ x r^, so every component lies within the
     env's per-axis [-1, 1] bound and propellant follows the env's own
-    f_max |u|_1/(isp g0) mass-flow model.  Stateless; reset_idx is the
-    base-class no-op.
+    f_max |u|_1/(isp g0) mass-flow model. Transfer-v2 caps the command
+    using observed mass loss. Use legacy=True for historical settings.
     """
 
     name = "q_law_petropoulos"
@@ -2907,7 +2913,7 @@ class TransferQLawBaseline(Baseline):
     W_A, W_E = 1.0, 1.0  # element weights (frozen via tuning seeds)
     ETA_MIN = 0.1  # effectivity coast threshold (frozen via tuning seeds)
 
-    def __init__(self, env, rp_ref=None, w_a=None, w_e=None, eta_min=None, design=None):
+    def __init__(self, env, rp_ref=None, w_a=None, w_e=None, eta_min=None, design=None, *, legacy=False):
         super().__init__(env, design=design)
         self.mu, self.dt = env.mu, env.dt
         self.f_max = self._design_scalar("f_max", env.f_max)
@@ -2915,7 +2921,9 @@ class TransferQLawBaseline(Baseline):
         self.g0 = self._design_scalar("g0", env.g0)
         self.rp0 = 8.5e6  # transfer env fixed sma0=1e7, ecc0=0.15
         self.ra_ref = 1.15e7  # apogee reference = initial apogee (transfer env)
-        self.rp_ref = float(rp_ref) if rp_ref is not None else self.rp0 + self.RP_RAISE
+        self.budget = TransferBudget(self, env, legacy)
+        default_target = self.rp0 + self.RP_RAISE if legacy else self.budget.target_m
+        self.rp_ref = float(rp_ref) if rp_ref is not None else default_target
         self.a_T = 0.5 * (self.ra_ref + self.rp_ref)
         self.e_T = (self.ra_ref - self.rp_ref) / (self.ra_ref + self.rp_ref)
         self.w_a = self.W_A if w_a is None else float(w_a)
@@ -2925,9 +2933,13 @@ class TransferQLawBaseline(Baseline):
         self._sin_g = torch.sin(2.0 * math.pi * g / self.N_GRID)
         self._cos_g = torch.cos(2.0 * math.pi * g / self.N_GRID)
 
+    def reset_idx(self, mask):
+        self.budget.reset_idx(mask)
+
     def config(self):
         """Frozen law parameters, recorded verbatim in evaluation reports."""
         return {
+            **self.budget.config(),
             "law": "Petropoulos Q-law, planar (a, e) subset",
             "rp_ref_m": self.rp_ref,
             "ra_ref_m": self.ra_ref,
@@ -3014,7 +3026,8 @@ class TransferQLawBaseline(Baseline):
         burn = (d_norm >= self.eta_min * d_xx) & (d_norm > 0.0)
         scale = torch.where(burn, 1.0 / d_norm.clamp_min(1e-30), torch.zeros_like(d_norm))
         u_r, u_t = -d_r * scale, -d_t * scale
-        return (u_r[:, None] * rhat + u_t[:, None] * that).to(torch.float32)
+        command = (u_r[:, None] * rhat + u_t[:, None] * that).to(torch.float32)
+        return self.budget.cap(o, command)
 
 
 # --------------------------------------------------------------------------- #

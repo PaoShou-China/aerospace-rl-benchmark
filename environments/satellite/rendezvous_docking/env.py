@@ -110,7 +110,8 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
 
     def __init__(self,num_envs=64,backend='cpu',seed=7,
                  residual=False,init_range=None,init_vmax=None,plant_kwargs=None,
-                 param_mismatch=None,domain_randomize=None,expose_resources=False):
+                 param_mismatch=None,domain_randomize=False,expose_resources=False,
+                 hold_seconds=0.0):
         if num_envs<1:raise ValueError('n must be positive')
         if backend not in ('cpu','gpu'):raise ValueError(backend)
         self.num_envs=num_envs
@@ -199,6 +200,27 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         self.completed_episodes=torch.zeros_like(self.episode_length_buf)
         self.completed_successes=torch.zeros_like(self.episode_length_buf)
 
+        self.hold_seconds = float(hold_seconds)
+        if not 0 <= self.hold_seconds <= (self.max_steps - 1) * self.dt:
+            raise ValueError("hold_seconds must fit the post-step observation horizon")
+        self.hold_samples = 1 + math.ceil(self.hold_seconds / self.dt)
+        self.task_cfg["benchmark"] = {
+            "mission": "terminal_approach_3dof" if self.keep_out is None else "rendezvous_shell",
+            "position_tol_m": self.pos_goal, "speed_tol_m_s": self.vel_goal,
+            "keep_out_m": self.keep_out, "fuel_budget_kg": self.fuel0,
+            "hold_seconds": self.hold_seconds, "hold_samples": self.hold_samples,
+            "dt_seconds": self.dt, "init_range_m": list(self.init_range),
+            "init_vmax_m_s": self.init_vmax, "expose_resources": self.expose_resources,
+        }
+        self.hold_streak = torch.zeros_like(self.count)
+        self.min_range = torch.zeros_like(self.returns)
+        self.delta_v = torch.zeros_like(self.returns)
+        self.completed_metrics = {name: torch.zeros_like(self.returns) for name in (
+            "episode_seconds", "terminal_range_m", "terminal_speed_m_s", "min_range_m",
+            "propellant_kg", "delta_v_m_s", "violation_rate", "fuel_exhaustion_rate",
+            "terminal_axial_m", "terminal_lateral_m", "terminal_axial_velocity_m_s",
+            "terminal_lateral_speed_m_s",
+        )}
         self._seed = seed
         self.extras=dict()
         self.cfg=dict(self.task_cfg)
@@ -363,7 +385,11 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         # otherwise satisfy (dist, speed) and be counted as a success while
         # also flagging terminated; the violation now wins and the episode is
         # a keep-out failure (no terminal bonus, no completed_successes).
-        success=(dist<self.pos_goal)&(speed<self.vel_goal)&~violation
+        inside = active & ~violation & (dist < self.pos_goal) & (speed < self.vel_goal)
+        self.hold_streak.copy_(torch.where(inside, self.hold_streak + 1, 0))
+        success = self.hold_streak >= self.hold_samples
+        self.min_range.copy_(torch.minimum(self.min_range, dist))
+        self.delta_v += torch.where(active, f_norm * self.dt / self.mass, 0.)
         self.count+=1
         timeout=self.count>=self.max_steps
         reward=reward+self.terminal_bonus*success.to(COMPUTE_DTYPE)
@@ -385,6 +411,21 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         self.completed_returns+=torch.where(done,self.returns,0.)
         self.completed_episodes+=done.to(torch.long)
         self.completed_successes+=(done&self.complete).to(torch.long)
+        axial = (self.p * self.port_dir).sum(-1)
+        axial_v = (self.v * self.port_dir).sum(-1)
+        metrics = {
+            "episode_seconds": self.count * self.dt, "terminal_range_m": dist,
+            "terminal_speed_m_s": speed, "min_range_m": self.min_range,
+            "propellant_kg": self.fuel, "delta_v_m_s": self.delta_v,
+            "violation_rate": violation.to(COMPUTE_DTYPE),
+            "fuel_exhaustion_rate": (self.fuel >= self.fuel0).to(COMPUTE_DTYPE),
+            "terminal_axial_m": axial,
+            "terminal_lateral_m": (self.p - axial[:, None] * self.port_dir).norm(dim=-1),
+            "terminal_axial_velocity_m_s": axial_v,
+            "terminal_lateral_speed_m_s": (self.v - axial_v[:, None] * self.port_dir).norm(dim=-1),
+        }
+        for name, value in metrics.items():
+            self.completed_metrics[name] += torch.where(done, value, 0.)
         # snapshot for the step return: reset_idx below clears terminated/truncated
         term_out,trunc_out=self.terminated.clone(),self.truncated.clone()
 
@@ -436,6 +477,9 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         if self._solid:
             p_hat0 = p0 / p0.norm(dim=-1, keepdim=True).clamp_min(1e-9)
             self.port_dir.copy_(torch.where(mask[:, None], p_hat0, self.port_dir))
+        self.min_range.copy_(torch.where(mask, self.d0, self.min_range))
+        self.hold_streak.masked_fill_(mask, 0)
+        self.delta_v.masked_fill_(mask, 0)
         self.fuel.masked_fill_(mask,0)
         self.count.masked_fill_(mask,0)
         self.terminated.masked_fill_(mask,False);self.truncated.masked_fill_(mask,False)
@@ -515,17 +559,6 @@ class SpaceRendezvousEnv(_CWHBase):
     max_steps=1000
     # 2026-10-24: (800,1200) -> (1000,1500) m (baseline sat at 100% success);
     # the 1500 m top keeps 500 m margin to range_fail=2000 m.
-    # 2026-10-29: spawn easing for the no-BC from-scratch recipe lives in the
-    # TRAINING entry (a local subclass passes init_range=(200,400) to
-    # run_training's env_kwargs path); the env default stays at the benchmark
-    # distribution so scripts/eval.py (no kwargs) always evaluates 1000-1500 m.
-    # Rationale for the eased value: (1000,1500) -> (300,600) made the maneuver
-    # brief and the shaping gradient dense end-to-end; the 2026-10-29 5-arm
-    # PPO/env sweep (seed 7, 1500 updates each) moved it one step closer,
-    # (300,600) -> (200,400), which lifted greedy success at THIS benchmark
-    # spawn from 26% to 40.6% (see train_rendezvous.py for the arm table).
-    # Success criteria (10 m / 0.5 m/s / 5 m keep-out / 2000 m bound) untouched;
-    # pos_norm=d0 keeps the potential correctly scaled per spawn.
     init_range=(1000.,1500.)
     init_vmax=1.
     pos_goal=10.

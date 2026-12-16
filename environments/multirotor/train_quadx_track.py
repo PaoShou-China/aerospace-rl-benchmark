@@ -70,7 +70,7 @@ def main(**overrides):
         clean=CLEAN,
         out_dir=OUT_DIR,
         algo=ALGORITHM,
-        env_kwargs=WIND,
+        env_kwargs=dict(WIND or {}, domain_randomize=True),
         bc_warmstart=BC_WARMSTART,
         lr_schedule=LR_SCHEDULE,
         learning_rate=LEARNING_RATE,

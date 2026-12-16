@@ -72,7 +72,7 @@ def main(**overrides):
         init_std=INIT_STD,
         num_steps_per_env=NUM_STEPS_PER_ENV,
         num_learning_epochs=NUM_LEARNING_EPOCHS,
-        env_kwargs=WIND,
+        env_kwargs=dict(WIND, domain_randomize=True, waypoint_sampling="separated"),
         bc_warmstart=BC_WARMSTART,
     )
     kwargs.update(overrides)

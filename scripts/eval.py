@@ -22,6 +22,8 @@ _ROOT = Path(__file__).resolve().parents[1]  # repo root
 sys.path.insert(0, str(_ROOT))  # exposes environments.* and algorithms.*
 
 import torch  # noqa: E402
+from algorithms.provenance import initial_hash, metadata, revision, write_json
+from scripts.validation_profiles import add_profiles, apply_profile
 from scripts.first_episode import FirstEpisodes  # noqa: E402
 
 from algorithms.train_utils import RslVecEnv  # noqa: E402
@@ -106,7 +108,9 @@ def main():
         "defaults to eval_quick.json so the graded check never overwrites a "
         "full report)",
     )
+    add_profiles(parser)
     args = parser.parse_args()
+    source = revision()
     if args.num_envs is None:
         args.num_envs = 64 if args.quick else 1024
     if args.report_name is None:
@@ -129,12 +133,15 @@ def main():
     torch.manual_seed(args.seed)
     _setup_t0 = time.perf_counter()
     # restore the exact env construction used at training time
+    if cfg.get("task_id", args.vehicle) != args.vehicle:
+        parser.error("configuration belongs to a different task")
     env_kwargs = dict(cfg.get("env_kwargs") or {})
     if args.performance and args.backend == "gpu":
         # Process-global backend selection must precede the first env/scene.
         from algorithms.performance import configure_backend
 
         configure_backend()
+    env_kwargs = apply_profile(args.vehicle, env_kwargs, args.profile, Path(args.ood_ranges) if args.ood_ranges else None)
     env = ENVS[args.vehicle](
         num_envs=args.num_envs, backend=args.backend, seed=args.seed, **env_kwargs
     )
@@ -157,10 +164,12 @@ def main():
         )
         rho = residual_cfg.get("residual_rho", cfg.get("residual_rho", 0.05))
         squash = residual_cfg.get("residual_squash", cfg.get("residual_squash", "tanh"))
+        if residual_cfg.get("phase_gate"):
+            rho = {"channels": rho, "gate": residual_cfg["phase_gate"]}
         env = ResidualVecEnv(
             env,
             controller,
-            residual_rho=rho if isinstance(rho, (list, tuple)) else float(rho),
+            residual_rho=rho if isinstance(rho, (list, tuple, dict)) else float(rho),
             residual_squash=squash,
             task=args.vehicle,
         )
@@ -190,6 +199,7 @@ def main():
 
     cohort = FirstEpisodes(env)
     obs = env.get_observations()
+    scenario = initial_hash(env, obs)
     setup_seconds = time.perf_counter() - _setup_t0
     start = time.perf_counter()
     steps = 0
@@ -198,7 +208,7 @@ def main():
             actions = policy(obs)
             obs, _, _, _, _ = env.step(actions)
             steps += 1
-            cohort.update(env)
+            cohort.update(env, getattr(env, "last_applied", actions))
             # Completion is checked every 32 steps: the per-step stats above
             # stay device-side, and bool(seen.all()) is the only host sync.
             if steps % 32 == 0 and cohort.finished():
@@ -220,6 +230,10 @@ def main():
         report["experiment_meta"] = cfg["experiment_meta"]
     if hasattr(env, "stats_snapshot"):
         report["gain_schedule_stats"] = env.stats_snapshot()
+    report.update(metadata(env, args.vehicle, args.seed, args.backend, source,
+                           out / "config.json", ckpt))
+    report["profile"] = args.profile
+    report["scenario_hash"] = scenario
     report.update(cohort.report())
     report["benchmark"] = env.cfg.get("benchmark")
     # per-first-episode mean task metrics (touch quality etc.), from the cohort
@@ -227,9 +241,10 @@ def main():
     report["task_metrics"] = {k: v / n for k, v in report["metric_counts"].items()}
     # global counters (quadx/fixedwing) cover every episode in the window
     m = max(report["episodes_completed_total"], 1)
-    report["task_metrics"].update({k: v / m for k, v in report["global_metric_counts"].items()})
+    report["all_episode_metrics"] = {k: v / m for k, v in report["global_metric_counts"].items()}
     print(json.dumps(report, indent=2), flush=True)
-    (out / args.report_name).write_text(json.dumps(report, indent=2))
+    name = args.report_name if args.profile == "matched" else args.profile + "_" + Path(args.report_name).name
+    write_json(out / name, report)
     env.close()
     if not report["complete"]:
         raise RuntimeError("Incomplete first-episode cohort; partial report saved")

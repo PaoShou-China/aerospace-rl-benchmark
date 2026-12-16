@@ -24,14 +24,14 @@ Action Space (num_cmgs,)
     Gimbal-rate commands in [-1, 1]^N (N = 4 or 6), scaled to
     +-3 rad/s.
 
-Observation Space (14 + 3 * num_cmgs,)
+Observation Space (11 + 4 * num_cmgs,)
     float32, unbounded, 'policy' TensorDict group:
     [current quaternion wxyz (4), attitude-error log vector (3), body
     rate (3), sin(gimbal angles) (N), cos(gimbal angles) (N), gimbal
     rates (N), normalized manipulability (1), unit-torque allocation
-    direction along the attitude-error axis (3)]. The bus quaternion is
+    direction along the attitude-error axis (N)]. The bus quaternion is
     scalar-first (self.q is initialized to [1, 0, 0, 0]).
-    26-dim for the 4-CMG pyramid, 32-dim for the 6-CMG cluster.
+    27-dim for the 4-CMG pyramid, 35-dim for the 6-CMG cluster.
 
 Reward
     Telescoping potential-based progress bonus (docking/rendezvous
@@ -54,7 +54,7 @@ Reward
 
 Episode End
     Success is checked every step: attitude error < 0.05 rad and body
-    rate < 0.02 rad/s complete the episode immediately (marked
+    rate < 0.02 rad/s for 1 s (41 samples) complete the episode (marked
     truncated but not terminated) and pay the one-time settle bonus.
     A runaway spin |omega| > 10 rad/s terminates as a failure with the
     one-time penalty; the telescoping reward alone is failure-neutral.

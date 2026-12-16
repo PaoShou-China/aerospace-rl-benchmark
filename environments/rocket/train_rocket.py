@@ -1,16 +1,7 @@
-"""RSL-RL PPO training entry for the Rocket-Landing task (RocketLandingEnv).
-
-F9-class booster with gimballed main engine and grid fins on the Genesis
-rigid-body engine: soft landing on the pad -- contact with |v| < 0.02 m/s,
-|omega| < 0.02 rad/s and tilt < 0.1 rad. The shipped v1 (real-scale Falcon 9)
-horizon is 60 s = 2400 policy steps at 40 Hz; v2 uses 30 s = 1200 steps.
-
-Self-contained entry: every run parameter is hard-coded below, no CLI
-arguments. Edit the constants and run `python train_rocket.py`.
-Hyperparameters are identical across all per-task entries for fair
-comparison; shared PPO machinery lives in algorithms/train_utils.py.
-WIND configures the wind disturbance passed to the env ctor (steady_wind,
-dryden, severity); None = calm air (bit-for-bit benchmark behavior).
+"""Reusable booster landing. Default training and nominal evaluation use
+RocketLanding-Scaled-v2, calm legacy dynamics, 40 Hz, 30 s and no randomization.
+Select the independent full-scale study via main(benchmark_version="v1").
+Both measure ever_stable_2s. See docs/landing-validation.md.
 """
 
 import sys
@@ -50,8 +41,6 @@ def _mlp_init_zero_last(self, *args, **kwargs):
         nn.init.zeros_(last.bias)
 
 
-_MLPModel.__init__ = _mlp_init_zero_last
-
 TASK = "rocket"
 NUM_ENVS = 1024
 UPDATES = 2000
@@ -63,21 +52,7 @@ RESUME = False  # upstream-aligned task rewrite (2026-10-20): old
 # so training restarts from scratch
 CLEAN = True  # wipe OUT_DIR before this fresh run
 ALGORITHM = "ppo"
-# Wind disturbance (environments/common/disturbances.py): calm air for the
-# four-arm comparison (the classical-baseline records in results/rocket were
-# evaluated with env_kwargs={} calm air -- same caliber required; the dryden
-# robustness arm is a separate study, not this benchmark).
-WIND = dict(steady_wind=None, dryden=0.0, severity="moderate", aero="realistic")
-# Rocket benchmark version:
-#   'v2' (default, current Falcon9): 7-dim finlet mixer (finlet x/y/yaw, ignition, throttle, 2 gimbals),  # noqa: E501
-#     40 Hz, rocket_v2.urdf with 6 spherical footpads, ever_stable_2s primary metric
-#   'v1' (real-scale): single-Merlin terminal landing, dual-tank variable mass, 60 s horizon
-BENCHMARK_VERSION = "v1"  # 'v1' (real-scale F9, lenient success) | 'v2' (scaled legacy, strict)
-# separate from results/rocket, which holds the classical-baseline eval
-# records (baseline.json / baseline_pd_landing.json)
-OUT_DIR = (
-    "results/rocket_v1_ppo" if BENCHMARK_VERSION == "v1" else "results/rocket_ppo"
-)
+BENCHMARK_VERSION = "v2"
 # reward (2026-10-22): the redesigned shaping (impact-speed potential, off-axis
 # cost, first-touch bonus, success +100) is now the env's ONLY implementation --
 # the verbatim-upstream arm was deleted from rocket/env.py after the
@@ -150,7 +125,16 @@ def main(**overrides):
     episodes and touch-quality clusters keep regressing);
     lr 3e-4, gamma 0.995, lam 0.97, entropy 0.007, clip 0.2, 5 epochs --
     100 steps/env x 1024 envs x 5 epochs gives 512k gradient samples/update."""
-    env_kwargs = dict(WIND, benchmark_version=BENCHMARK_VERSION)
+    supplied = dict(overrides.pop("env_kwargs", None) or {})
+    version = overrides.pop("benchmark_version", supplied.get("benchmark_version", BENCHMARK_VERSION))
+    if version not in ("v1", "v2") or version != supplied.get("benchmark_version", version):
+        raise ValueError("invalid or conflicting landing benchmark_version")
+    env_kwargs = dict(
+        benchmark_version=version, variation="nominal", agent_hz=40,
+        steady_wind=None, dryden=0.0, severity="moderate", domain_randomize=False,
+        aero="realistic" if version == "v1" else "legacy",
+    )
+    env_kwargs.update(supplied)
     kwargs = dict(
         num_envs=NUM_ENVS,
         updates=UPDATES,
@@ -158,7 +142,7 @@ def main(**overrides):
         backend=BACKEND,
         resume=RESUME,
         clean=CLEAN,
-        out_dir=OUT_DIR,
+        out_dir="results/rocket_v1_ppo" if version == "v1" else "results/rocket_ppo",
         algo=ALGORITHM,
         init_std=INIT_STD,
         num_steps_per_env=100,
@@ -175,7 +159,13 @@ def main(**overrides):
         bc_warmstart=BC_WARMSTART,
     )
     kwargs.update(overrides)
-    run_training(TASK, RocketLandingEnv, **kwargs)
+    # Keep the historical initialisation local to this run.
+    previous = _MLPModel.__init__
+    try:
+        _MLPModel.__init__ = _mlp_init_zero_last
+        run_training(TASK, RocketLandingEnv, **kwargs)
+    finally:
+        _MLPModel.__init__ = previous
 
 
 if __name__ == "__main__":

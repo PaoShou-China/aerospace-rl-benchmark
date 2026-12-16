@@ -20,20 +20,14 @@ The reference reward is sparse and terminal only,
 R = 1e-4 * (-|dra| + drp + 2e5 * dm), radii in meters, mass in kg
 (== +0.1/km pericenter raise, -0.1/km |apocenter drift|, -20/kg propellant,
 the paper's Table I weights), granted once when the step limit is reached.
-That terminal R is kept as the task-level success criterion (R > 0 at the
-final orbit; the reference's is_success=True-at-any-done is vacuous under
-timeout-only termination) and as the Episode/completed metrics, but the
-training reward is its exact potential-based telescoping decomposition:
+Version transfer-v2 scores the signed perigee gain, absolute apogee
+drift and propellant expenditure against separate SI thresholds. Terminal
+R remains a continuous diagnostic. The undiscounted training reward is
+its telescoping decomposition:
 Phi(s) = 1e-4 * (-|ra-ra0| + (rp-rp0) + 2e5 * (m-mass0)) is zero at every
 initial condition, so the per-step reward F = Phi(s') - Phi(s) sums over an
 episode to exactly the terminal R while giving every step an immediate,
-action-attributable credit (burning prograde near apogee raises rp -> +F;
-burning elsewhere raises |ra-ra0| or drains m -> -F). This matters at the
-standard 64-env batch, where a sparse terminal grant reaches the learner
-through only ~12 episode boundaries per PPO update and does not train
-(diagnosed 2026-10-20: random-policy terminal R = -0.29+-0.07 with 0%
-positive under the nominal reward; a 1024-env run learned to R=1.47 only
-through ~197 boundaries per update). With gamma = 1.0 (fixed-horizon task)
+credit. With gamma = 1.0 (fixed-horizon task)
 the PBRS return is undiscounted and exactly invariant; timeouts are true
 terminals for this task, so extras['time_outs'] is all-False -- the rsl_rl
 gamma * V timeout bootstrap would corrupt returns and, at gamma = 1, leave
@@ -48,8 +42,8 @@ numbers.
 """
 
 import math
+from dataclasses import asdict, dataclass
 import torch
-from tensordict import TensorDict
 from environments.common.plant import TensorRandom
 from environments.common.dynamics import COMPUTE_DTYPE
 from algorithms.baselines.baselines import TransferGaussBaseline
@@ -63,6 +57,27 @@ from environments.common.domain_randomization import (
     stage_domain_randomization,
     resolve_domain_randomize,
 )
+
+
+@dataclass(frozen=True)
+class TransferCriteria:
+    """SI thresholds for transfer-v2. See docs/transfer-validation.md."""
+
+    min_perigee_raise_m: float = 10_000.0
+    max_apogee_drift_m: float = 4_000.0
+    max_propellant_kg: float = 0.012
+
+    def __post_init__(self):
+        for name, value in asdict(self).items():
+            if isinstance(value, bool) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and nonnegative")
+        if self.min_perigee_raise_m < 1.0:
+            raise ValueError("min_perigee_raise_m must be at least 1 m")
+
+    def reached(self, gain, drift, spent):
+        return ((gain >= self.min_perigee_raise_m)
+                & (abs(drift) <= self.max_apogee_drift_m)
+                & (spent >= 0) & (spent <= self.max_propellant_kg))
 
 
 class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
@@ -100,7 +115,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
     }
 
     def __init__(self, num_envs=64, backend="cpu", seed=7, residual=False,
-                 param_mismatch=None, domain_randomize=None):
+                 param_mismatch=None, domain_randomize=False, transfer_criteria=None):
         """Initialize the LowThrustTransfer environment.
 
         Set two-body constants, Keplerian initial orbit, thrust/mass/ISP,
@@ -112,7 +127,14 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         if backend not in ("cpu", "gpu"):
             raise ValueError(backend)
         self.num_envs = num_envs
+        self.criteria = TransferCriteria(**({} if transfer_criteria is None else transfer_criteria))
         self.task_cfg = {
+            "benchmark": {
+                "task_version": "transfer-v2",
+                "physics_dtype": "float64",
+                "primary_metric": "terminal_constraints_met",
+                "criteria": asdict(self.criteria),
+            },
             "vehicle": "transfer",
             "num_envs": num_envs,
             "backend": backend,
@@ -154,17 +176,19 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
 
         # initialize buffers
         self.action = torch.zeros((num_envs, self.num_actions), device=d, dtype=COMPUTE_DTYPE)
-        self.r = torch.zeros((num_envs, 3), device=d, dtype=COMPUTE_DTYPE)
+        # At 100 kg a 10 s, one-axis burn consumes 2.55e-6 kg, below
+        # half a float32 ULP. Keep the entire propagation and score in FP64.
+        self.r = torch.zeros((num_envs, 3), device=d, dtype=torch.float64)
         self.v = torch.zeros_like(self.r)
-        self.m = torch.full((num_envs,), self.mass0, device=d, dtype=COMPUTE_DTYPE)
-        self.ra0 = torch.zeros(num_envs, device=d, dtype=COMPUTE_DTYPE)
+        self.m = torch.full((num_envs,), self.mass0, device=d, dtype=torch.float64)
+        self.ra0 = torch.zeros(num_envs, device=d, dtype=torch.float64)
         self.rp0 = torch.zeros_like(self.ra0)
         self._phi = torch.zeros(
-            num_envs, device=d, dtype=COMPUTE_DTYPE
+            num_envs, device=d, dtype=torch.float64
         )  # PBRS potential at the current state
-        self.reward = torch.zeros(num_envs, device=d, dtype=COMPUTE_DTYPE)
+        self.reward = torch.zeros(num_envs, device=d, dtype=torch.float64)
         self.terminal_reward = torch.zeros(
-            num_envs, device=d, dtype=COMPUTE_DTYPE
+            num_envs, device=d, dtype=torch.float64
         )  # terminal R, metrics only
         self.count = torch.zeros(num_envs, device=d, dtype=torch.long)
         self.terminated = torch.zeros(num_envs, device=d, dtype=torch.bool)
@@ -175,7 +199,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         self.rew_buf = torch.zeros(num_envs, device=d, dtype=torch.float32)
         self.reset_buf = torch.zeros(num_envs, device=d, dtype=torch.bool)
         self.episode_length_buf = torch.zeros(num_envs, device=d, dtype=torch.long)
-        self.returns = torch.zeros(num_envs, device=d, dtype=COMPUTE_DTYPE)
+        self.returns = torch.zeros_like(self.reward)
         self.completed_returns = torch.zeros_like(self.returns)
         self.completed_episodes = torch.zeros_like(self.episode_length_buf)
         self.completed_successes = torch.zeros_like(self.episode_length_buf)
@@ -184,6 +208,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
             "apo_drift_km": torch.zeros_like(self.returns),
             "propellant_kg": torch.zeros_like(self.returns),
             "terminal_reward": torch.zeros_like(self.returns),
+            "positive_reward_rate": torch.zeros_like(self.returns),
         }
 
         self._seed = seed
@@ -211,6 +236,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
     def _kepler_to_cartesian(self, mean_anomaly):
         """Perifocal -> GCRF state for the fixed (a,e,i,raan,argp) and given M."""
         e, a, mu = self.ecc0, self.sma0, self.mu
+        mean_anomaly = mean_anomaly.to(self.r.dtype)
         E = mean_anomaly.clone()
         for _ in range(8):
             E = E - (E - e * E.sin() - mean_anomaly) / (1 - e * E.cos())
@@ -234,7 +260,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
                     [sw * si, cw * si, ci],
                 ],
                 device=self.device,
-                dtype=COMPUTE_DTYPE,
+                dtype=self.r.dtype,
             )
             self._rot_elements = elements
         rot = self._rot
@@ -255,16 +281,16 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         r, v, m = s[:, :3], s[:, 3:6], s[:, 6]
         d = torch.zeros_like(s)
         d[:, :3] = v
-        f_max = self.f_max if torch.is_tensor(self.f_max) else torch.as_tensor(self.f_max, device=s.device, dtype=s.dtype)
+        force = self.f_max[:, None] if torch.is_tensor(self.f_max) else self.f_max
         d[:, 3:6] = (
-            -self.mu * r / r.norm(dim=-1, keepdim=True) ** 3 + f_max.view(-1, 1) * action / m[:, None]
+            -self.mu * r / r.norm(dim=-1, keepdim=True) ** 3 + force * action / m[:, None]
         )
-        isp = self.isp if torch.is_tensor(self.isp) else torch.as_tensor(self.isp, device=s.device, dtype=s.dtype)
-        d[:, 6] = -f_max * action.abs().sum(-1) / (isp * self.g0)
+        d[:, 6] = -self.f_max * action.abs().sum(-1) / (self.isp * self.g0)
         return d
 
     def _integrate(self, action, mask):
         """RK4 the [r,v,m] state under constant thrust for one control step."""
+        action = action.to(self.r.dtype)
         s = torch.cat((self.r, self.v, self.m[:, None]), -1)
         h = self.dt / self.substeps
         for _ in range(self.substeps):
@@ -279,7 +305,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
 
     def _observe(self, mask):
         """Refresh the internal observation buffer from elapsed time, r, v, m."""
-        t = self.count.to(COMPUTE_DTYPE) * self.dt
+        t = self.count.to(self.r.dtype) * self.dt
         obs = torch.cat((t[:, None], self.r, self.v, self.m[:, None]), -1)
         if self._observation is None:
             self._observation = obs.clone()
@@ -352,7 +378,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         phi = 1.0e-4 * (-(ra - self.ra0).abs() + (rp - self.rp0) + 2.0e5 * (self.m - self.mass0))
         dense = torch.where(active, phi - self._phi, self.reward)
         # Defensive terminations (unreachable at the reference 10 mN thrust):
-        # impact below the WGS84 equatorial radius, escape (non-positive
+        # impact below the WGS84 equatorial radius, escape (non-negative
         # orbital energy -> negative semi-major axis), mass depletion.
         violation = (rp < 6.378137e6) | (ra <= 0) | (self.m <= 1.0)
         self.terminated |= violation & active
@@ -360,12 +386,12 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         timeout = self.count >= self.max_steps
         grant = ok & timeout
         self.reward.copy_(dense)
-        # Terminal R is metrics-only now (success criterion + Episode logging):
+        # Terminal R is a continuous metric only:
         # the training reward already contains it via telescoping.
         self.terminal_reward.copy_(torch.where(grant, phi, self.terminal_reward))
-        # Task-level success: reference objective R > 0 at the final orbit.
-        # (The reference reports is_success=True at any done, vacuous here.)
-        self.complete |= grant & (phi > 0)
+        self.complete |= grant & self.criteria.reached(
+            rp - self.rp0, ra - self.ra0, self.mass0 - self.m
+        )
         self.truncated |= grant
         self._phi.copy_(phi)
 
@@ -386,6 +412,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         self.completed_metrics["perigee_raise_km"] += drp_km
         self.completed_metrics["apo_drift_km"] += dra_km
         self.completed_metrics["propellant_kg"] += dm_kg
+        self.completed_metrics["positive_reward_rate"] += (grant & (phi > 0)).double()
         self.completed_metrics["terminal_reward"] += torch.where(done, self.terminal_reward, 0.0)
 
         # Fixed-horizon task: the step limit is a true terminal, so the rsl_rl
@@ -406,7 +433,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         nom = self.controller_design[name]
         if name not in ("f_max", "isp", "mass0"):
             raise KeyError(name)
-        val = nom * scale
+        val = nom * (scale.double() if torch.is_tensor(scale) else scale)
         cur = getattr(self, name)
         if torch.is_tensor(cur) and torch.is_tensor(val) and cur.shape == val.shape:
             cur.copy_(val)
@@ -424,7 +451,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         """Device half of reset_idx (graph-capturable)."""
         if self._domain_randomize:
             apply_staged_domain_randomization(self, mask)
-        mean_anomaly = (2 * self.rng.uniform(1, mask) - 1).reshape(-1) * math.pi
+        mean_anomaly = (2 * self.rng.uniform(1, mask).double() - 1).reshape(-1) * math.pi
         r0, v0 = self._kepler_to_cartesian(mean_anomaly)
         self.r.copy_(torch.where(mask[:, None], r0, self.r))
         self.v.copy_(torch.where(mask[:, None], v0, self.v))

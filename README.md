@@ -1,3 +1,5 @@
+> **2026-12-16 validation revision** · [Current protocol and reproduction guide](docs/validation-v2.md). Earlier scores are historical. Landing 512/512 remains unverified on this revision. Re-evaluate transfer, attitude hold and other revised tasks before comparison.
+
 <p align="center">
 <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><img src="docs/assets/aerospacerl-cover.webp" alt="AerospaceRL Benchmark" width="100%"></a>
 </p>
@@ -91,8 +93,7 @@ python scripts/plot_diagnostics.py quadx --checkpoint results/quadx/checkpoint.p
 ## Benchmark experiment
 
 One command runs the full protocol — train, classical baselines, and
-evaluation — across all 10 tasks. Each stage is resumable: runs with an
-existing `run.json` / `eval_seed_*.json` / `baseline.json` are skipped.
+evaluation — across all 10 tasks. Each stage is resumable: only complete runs with matching provenance are reused.
 
 ```bash
 # all stages: train -> baselines -> evaluation (~2-3 days, one GPU)
@@ -216,7 +217,7 @@ graph replays (`algorithms/performance.py`):
 | QuadX-Waypoints | 37 | 4 | 40 Hz | 4/4 waypoints < 0.2 m |
 | QuadX-Track | 25 | 4 | 40 Hz | visible fraction ≥ 0.85, no crash |
 | Fixedwing-Waypoints | 39 | 4 | 30 Hz | 4/4 waypoints < 10 m |
-| Quadplane-VTOL | 47 | 8 | 40 Hz | 4/4 waypoints < 15 m |
+| Quadplane-Waypoints | 47 | 8 | 40 Hz | 4/4 waypoints < 15 m |
 | Rocket-Landing | 30 | 7 | 40 Hz | settled for 2 s; full v2 criterion in task specification |
 | Missile-Intercept | 34 | 3 | 60 Hz | miss distance < 15 m |
 
@@ -224,10 +225,10 @@ graph replays (`algorithms/performance.py`):
 
 | Task | Obs. dim. | Act. dim. | Policy rate / step | Success summary |
 |---|---:|---:|---|---|
-| Satellite attitude (CMG) | 27 | 4 | 40 Hz | attitude < 0.05 rad, \|ω\| < 0.02 rad/s |
-| Low-thrust transfer | 8 | 3 | 300 s/step | terminal orbital-element return |
-| Docking | 6 | 3 | 1 s/step | range < 1 m, speed < 0.1 m/s |
-| Rendezvous | 6 | 3 | 1 s/step | range < 10 m, speed < 0.5 m/s, keep-out |
+| Satellite attitude (CMG) | 27 | 4 | 40 Hz | attitude < 0.05 rad, \|ω\| < 0.02 rad/s for 1 s |
+| Low-thrust transfer | 8 | 3 | 300 s/step | perigee gain ≥10 km, absolute apogee drift ≤4 km, fuel ≤12 g |
+| Docking (3-DOF approach) | 6 | 3 | 1 s/step | range < 1 m, speed < 0.1 m/s |
+| Rendezvous | 6 | 3 | 1 s/step | 5 m ≤ range < 10 m, speed < 0.5 m/s, keep-out |
 
 Full dynamics, episode lengths, observation layouts and reward decompositions:
 [tasks.md](docs/tasks.md) and

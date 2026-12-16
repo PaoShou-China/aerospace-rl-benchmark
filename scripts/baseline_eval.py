@@ -23,6 +23,8 @@ _ROOT = Path(__file__).resolve().parents[1]  # repo root
 sys.path.insert(0, str(_ROOT))  # exposes environments.* and algorithms.*
 
 import torch  # noqa: E402
+from algorithms.provenance import initial_hash, metadata, revision, write_json
+from scripts.validation_profiles import add_profiles, apply_profile
 from scripts.first_episode import FirstEpisodes  # noqa: E402
 
 from environments.multirotor import QuadXWaypointsEnv, QuadXTrackEnv  # noqa: E402
@@ -75,11 +77,11 @@ def main():
     )
     parser.add_argument(
         "--domain-randomize",
-        choices=["off", "on", "default"],
+        choices=["off", "on", "default", "config"],
         default="off",
         help="domain randomization for the evaluation plant: 'off' = nominal "
         "plant (frozen benchmark contract, default), 'on'/'default' = the "
-        "env's built-in per-episode randomization (matched-condition runs)",
+        "env's built-in ranges, config = preserve the frozen configuration",
     )
     parser.add_argument(
         "--num-cmgs",
@@ -88,7 +90,9 @@ def main():
         default=None,
         help="satellite only: override num_cmgs for this evaluation",
     )
+    add_profiles(parser)
     args = parser.parse_args()
+    source = revision()
     if args.baseline is not None and args.baseline not in BASELINE_VARIANTS.get(args.vehicle, {}):
         parser.error(
             f"unknown baseline {args.baseline!r} for {args.vehicle}; "
@@ -102,19 +106,27 @@ def main():
     # match eval.py's env construction when a training config is available
     cfg_path = out / "config.json"
     cfg = json.loads(cfg_path.read_text()) if cfg_path.exists() else {}
+    if cfg.get("task_id", args.vehicle) != args.vehicle:
+        parser.error("configuration belongs to a different task")
     env_kwargs = dict(cfg.get("env_kwargs") or {})
     # Frozen benchmark contract: the published classical-baseline reference is
     # the NOMINAL plant (no per-episode parameter randomization).  Matched-
     # condition experiments (5-seed policy-vs-baseline) opt back in with
-    # ``--domain-randomize on``.
+    # ``--domain-randomize config``.
+    if args.profile != "matched" and args.domain_randomize != "config":
+        parser.error("profile studies require --domain-randomize config")
     if args.domain_randomize == "off":
         env_kwargs["domain_randomize"] = False
+    elif args.domain_randomize == "config":
+        if "env_kwargs" not in cfg:
+            parser.error("config mode requires config.json with env_kwargs")
     else:
-        env_kwargs.pop("domain_randomize", None)
+        env_kwargs["domain_randomize"] = True
     if args.num_cmgs is not None:
         if args.vehicle != "satellite":
             parser.error("--num-cmgs is only valid for the satellite task")
         env_kwargs["num_cmgs"] = args.num_cmgs
+    env_kwargs = apply_profile(args.vehicle, env_kwargs, args.profile, Path(args.ood_ranges) if args.ood_ranges else None)
     env = ENVS[args.vehicle](
         num_envs=args.num_envs, backend=args.backend, seed=args.seed, **env_kwargs
     )
@@ -124,6 +136,7 @@ def main():
 
     cohort = FirstEpisodes(env)
     obs = env.get_observations()
+    scenario = initial_hash(env, obs)
     start = time.perf_counter()
     steps = 0
     with torch.no_grad():
@@ -133,7 +146,7 @@ def main():
             reset_buf = term | trunc
             controller.reset_idx(reset_buf)
             steps += 1
-            cohort.update(env)
+            cohort.update(env, getattr(env, "last_applied", actions))
             # Completion is checked every 32 steps: the per-step stats above
             # stay device-side, and bool(seen.all()) is the only host sync.
             if steps % 32 == 0 and cohort.finished():
@@ -143,6 +156,7 @@ def main():
     report = {
         "task": args.vehicle,
         "baseline": controller.name,
+        "baseline_variant": args.baseline or "default",
         "controller_info": "classical, policy-observation-only",
         "env_steps": steps,
         "num_envs": args.num_envs,
@@ -150,6 +164,10 @@ def main():
         "seed": args.seed,
         "eval_wall_seconds": wall,
     }
+    report.update(metadata(env, args.vehicle, args.seed, args.backend, source,
+                           out / "config.json", None))
+    report["profile"] = args.profile
+    report["scenario_hash"] = scenario
     report.update(cohort.report())
     report["benchmark"] = env.cfg.get("benchmark")
     # per-first-episode mean task metrics (touch quality etc.), from the cohort
@@ -157,7 +175,7 @@ def main():
     report["task_metrics"] = {k: v / n for k, v in report["metric_counts"].items()}
     # global counters (quadx/fixedwing) cover every episode in the window
     m = max(report["episodes_completed_total"], 1)
-    report["task_metrics"].update({k: v / m for k, v in report["global_metric_counts"].items()})
+    report["all_episode_metrics"] = {k: v / m for k, v in report["global_metric_counts"].items()}
     if hasattr(controller, "config"):
         report["controller_config"] = controller.config()
     if hasattr(controller, "metrics"):
@@ -180,8 +198,10 @@ def main():
         metrics["mean_sigma_min_ratio"] = metrics.get("sigma_min_ratio_sum", 0.0) / envsteps
         report["controller_metrics"] = metrics
     print(json.dumps(report, indent=2), flush=True)
-    fname = "baseline.json" if args.baseline is None else f"baseline_{controller.name}.json"
-    (out / fname).write_text(json.dumps(report, indent=2))
+    fname = "baseline.json" if args.baseline is None else f"baseline_{args.baseline}.json"
+    if args.profile != "matched":
+        fname = args.profile + "_" + fname
+    write_json(out / fname, report)
     env.close()
     if not report["complete"]:
         raise RuntimeError("Incomplete first-episode cohort; partial report saved")

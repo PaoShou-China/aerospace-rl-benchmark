@@ -1,52 +1,23 @@
-"""Verification entry for the classical rocket PDG baseline (RocketPDGBaseline).
+"""Scaled landing protocol checks for the registered PDG baseline.
 
-Self-contained: every run parameter is hard-coded below, no CLI arguments.
-Run `python rocket_pdg_test.py` (defaults mirror the training convention:
-1024 replicas, seed 7, gpu backend).  Edit SCENARIOS/STEPS to rescope.
-
-Scenarios (hard-coded):
-  A random    : the env's own upstream ICs, 1024 replicas (statistical arm)
-  B corners   : xy +/-20 m corners x z {400,450} x tilt {0, +/-0.3} (64 repl)
-  C nominal   : xy=0, z=425, zero tilt (8 replicas)
-  D low-z     : xy=0, z=400, zero tilt (thrust-margin worst case, 8 replicas)
-  E lateral   : xy=0, z=425, lateral velocity +/-3 m/s (8+8 replicas)
-
-Reported per scenario: outcome breakdown (success / fatal collision /
-out-of-bounds / timeout), touchdown speed/attitude/spin distribution,
-settle behaviour among gentle touches, peak realized overload (T/(m g)),
-fuel consumed and remaining, cumulative thrust impulse, engine-on /
-saturation / coast fractions, ignition pulse count, and guidance
-infeasibility statistics (the analytic law has no solver, so solver-failure
-rate is N/A by construction; saturation/infeasible fractions are the honest
-analogs).  Results are appended to results/rocket/pdg_test_report.json.
+A_random is the nominal reference. B through E are independent stress checks
+using scripted initial states. All counters cover one episode per replica.
 """
 
 import json
 import sys
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parents[1]  # repo root
+_ROOT = Path(__file__).resolve().parents[2]  # repo root
 sys.path.insert(0, str(_ROOT))  # exposes environments.* and algorithms.*
 
 import torch  # noqa: E402
-
-from environments.rocket import RocketLandingEnv  # noqa: E402
-from algorithms.baselines.baselines import RocketPDGBaseline  # noqa: E402
-from environments.common.dynamics import quat_from_euler  # noqa: E402
+from scripts.first_episode import FirstEpisodes  # noqa: E402
+from algorithms.provenance import initial_hash, metadata, revision, write_json  # noqa: E402
 
 NUM_ENVS = 1024
-STEPS = 1250  # > the 1200-step time limit: since the 2026-10-22
-# env change a landed success does NOT truncate (the
-# episode runs to the time limit), so a 700-step
-# window never sees a reset on a settled rocket and
-# would report 0 successes; 1250 lets every
-# surviving episode reach its time-limit reset
 SEED = 7
 BACKEND = "gpu"
-T_MAX = RocketPDGBaseline.T_MAX
-M_DRY = RocketPDGBaseline.M_DRY
-FUEL_FULL = RocketPDGBaseline.FUEL_FULL
-G = RocketPDGBaseline.G
 DT = 1.0 / 40.0
 
 SCENARIOS = {
@@ -68,76 +39,41 @@ SCENARIOS = {
 REPEAT = 16  # scenario replicas per IC combination (B..E)
 
 
-def spawn(env, xy, z, rpy, vxy=(0.0, 0.0)):
-    """Deterministically place every replica at one IC set (no RNG use)."""
-    n = env.num_envs
-    dev = env.device
-    p = torch.tensor((xy[0], xy[1], z), device=dev, dtype=torch.float64).expand(n, 3).contiguous()
-    q = quat_from_euler(
-        torch.tensor(rpy, device=dev, dtype=torch.float64).expand(n, 3).contiguous()
-    )
-    v = (
-        torch.tensor((vxy[0], vxy[1], -100.0), device=dev, dtype=torch.float64)
-        .expand(n, 3)
-        .contiguous()
-    )
-    w = torch.zeros_like(v)
-    env.plant.set_state(p, q, v, w)
-    env._observe(torch.ones(n, device=dev, dtype=torch.bool))
-    env._update_observation()
+@torch.no_grad()
+def run_scenario(name, ic, controller_cls=None):
+    from environments.rocket import RocketLandingEnv
+    from algorithms.baselines.baselines import RocketPDGBaseline
 
-
-def run_scenario(name, ic, controller_cls=RocketPDGBaseline):
+    controller_cls = controller_cls or RocketPDGBaseline
+    start = revision()
     torch.manual_seed(SEED)
-    env = RocketLandingEnv(num_envs=NUM_ENVS, backend=BACKEND, seed=SEED)
-    ctrl = controller_cls(env)
+    env_kwargs = dict(benchmark_version="v2", variation="nominal", agent_hz=40,
+                      aero="legacy", domain_randomize=False, dryden=0.0, steady_wind=None)
+    env = RocketLandingEnv(num_envs=NUM_ENVS, backend=BACKEND, seed=SEED, **env_kwargs)
+    try:
+        report = _collect(env, controller_cls(env), name, ic)
+        report.update(metadata(env, "rocket", SEED, BACKEND, start, Path(__file__)))
+        report.update(task="rocket", num_envs=NUM_ENVS, benchmark=env.cfg["benchmark"],
+                      env_kwargs=env_kwargs, controller=controller_cls.__name__)
+        return report
+    finally:
+        env.close()
+
+
+def _collect(env, ctrl, name, ic):
+    T_MAX, M_DRY, FUEL_FULL, G = ctrl.T_MAX, ctrl.M_DRY, ctrl.FUEL_FULL, ctrl.G
     dev = env.device
     n = env.num_envs
 
-    # ---- per-env trackers (device-resident, synced once at the end) ----
+    # Per-replica diagnostics freeze at the first completion.
     peak_load = torch.zeros(n, device=dev, dtype=torch.float64)
     impulse = torch.zeros(n, device=dev, dtype=torch.float64)
     toggles = torch.zeros(n, device=dev, dtype=torch.float64)
     prev_ign = torch.zeros(n, device=dev, dtype=torch.bool)
 
-    # per-episode snapshots, taken inside the reset hook before state is wiped
-    snaps = {
-        "outcome": [],
-        "touch_v": [],
-        "touch_w": [],
-        "touch_tilt": [],
-        "peak_load": [],
-        "fuel": [],
-        "impulse": [],
-        "toggles": [],
-        "touched": [],
-    }
-    orig_reset_idx = env.reset_idx
-
-    def reset_idx_hook(mask):
-        snaps["touched"].append(env.touch_flag[mask])
-        snaps["touch_v"].append(env.touch_speed[mask])
-        snaps["touch_w"].append(env.touch_ang_vel[mask])
-        snaps["touch_tilt"].append(env.touch_tilt[mask])
-        snaps["outcome"].append(
-            torch.where(
-                env.out_of_bounds[mask],
-                2,
-                torch.where(env.fatal_collision[mask], 1, torch.where(env.complete[mask], 0, 3)),
-            )
-        )
-        snaps["peak_load"].append(peak_load[mask])
-        snaps["fuel"].append(env.plant.fuel[mask])
-        snaps["impulse"].append(impulse[mask])
-        snaps["toggles"].append(toggles[mask])
-        peak_load.masked_fill_(mask, 0.0)
-        impulse.masked_fill_(mask, 0.0)
-        toggles.masked_fill_(mask, 0.0)
-        orig_reset_idx(mask)
-
-    env.reset_idx = reset_idx_hook
-
     if ic is not None:
+        from environments.common.dynamics import quat_from_euler
+
         combos = [
             (xy, z, rpy, vxy)
             for xy in ic["xy"]
@@ -145,11 +81,9 @@ def run_scenario(name, ic, controller_cls=RocketPDGBaseline):
             for rpy in ic["rpy"]
             for vxy in ic.get("vxy", [(0.0, 0.0)])
         ]
-        act = torch.zeros(n, 7, device=dev)
-        env.step(act)  # clears the construction reset_buf
-        P = torch.zeros(n, 3, device=dev, dtype=torch.float64)
-        V = torch.zeros(n, 3, device=dev, dtype=torch.float64)
-        E = torch.zeros(n, 3, device=dev, dtype=torch.float64)
+        P = torch.zeros_like(env.plant.state()[0])
+        V = torch.zeros_like(P)
+        E = torch.zeros_like(P)
         for i in range(n):
             xy, z, rpy, vxy = combos[(i // REPEAT) % len(combos)]
             P[i] = torch.tensor((xy[0], xy[1], z))
@@ -158,41 +92,53 @@ def run_scenario(name, ic, controller_cls=RocketPDGBaseline):
         env.plant.set_state(P, quat_from_euler(E), V, torch.zeros_like(V))
         env._observe(torch.ones(n, device=dev, dtype=torch.bool))
         env._update_observation()
-        obs = env.get_observations()
-    else:
-        obs = env.get_observations()
-
-    diag0 = {k: v.clone() for k, v in ctrl.diag.items()}
-    for _ in range(STEPS):
+    obs = env.get_observations()
+    scenario_hash = initial_hash(env, obs)
+    cohort = FirstEpisodes(env)
+    diag_first = {k: torch.zeros_like(v) for k, v in ctrl.diag.items()}
+    fuel_final = torch.zeros_like(impulse)
+    for step in range(env.max_steps):
         act = ctrl.actions(obs)
-        obs, _, term, trunc, _ = env.step(act)
+        obs, _, term, trunc, extras = env.step(act)
         reset_buf = term | trunc
-        ctrl.reset_idx(reset_buf)
-        o = obs["policy"].to(torch.float64)
-        thr, fuel = o[:, 26], o[:, 25]  # aux: 4 finlet act + ignited=24, fuel=25, throttle=26
+        active = ~cohort.seen
+        finished = reset_buf & active
+        # The ordinary observation already refers to the next episode at reset.
+        o = torch.where(reset_buf[:, None], extras["terminal_observations"]["policy"],
+                        obs["policy"]).to(torch.float64)
+        thr, fuel = o[:, 26], o[:, 25]
         m = M_DRY + fuel * FUEL_FULL
         load = thr * T_MAX / (m * G)
-        active = ~(env.terminated | env.truncated)
         peak_load.copy_(torch.where(active, torch.maximum(peak_load, load), peak_load))
         impulse += torch.where(active, thr * T_MAX * DT, torch.zeros_like(impulse))
         ign = o[:, 24] > 0.5
-        toggles += (ign & ~prev_ign).to(torch.float64)
+        toggles += (active & ign & ~prev_ign).to(torch.float64)
         prev_ign.copy_(ign)
+        fuel_final.copy_(torch.where(finished, fuel, fuel_final))
+        for k, counter in ctrl.diag.items():
+            diag_first[k].copy_(torch.where(finished, counter, diag_first[k]))
+        ctrl.reset_idx(reset_buf)
+        cohort.update(env)
+        if (step + 1) % 32 == 0 and cohort.finished():
+            break
 
-    diag = {k: float((v - diag0[k]).sum()) for k, v in ctrl.diag.items()}
-    out = {k: torch.cat(v) for k, v in snaps.items()}
-    env.reset_idx = orig_reset_idx
+    if not cohort.finished():
+        raise RuntimeError("Incomplete landing cohort")
+    summary = cohort.report()
+    if summary["successes"] != summary["metric_counts"]["ever_stable_2s"]:
+        raise RuntimeError("Landing success event disagrees with stability counter")
+    diag = {k: float(v.sum()) for k, v in diag_first.items()}
+    out = dict(peak_load=peak_load, impulse=impulse, fuel=fuel_final, toggles=toggles)
 
-    # ---- reduce on host once ----
     def r(x):
         return x.detach().cpu().numpy()
 
-    outcome = r(out["outcome"])
-    n_ep = len(outcome)
-    touched = r(out["touched"]).astype(bool)
-    tv = r(out["touch_v"])
-    tw = r(out["touch_w"])
-    tt = r(out["touch_tilt"])
+    success = r(cohort.success).astype(bool)
+    touched = r(cohort.metrics["pad_touch_rate"]).astype(bool)
+    tv = r(cohort.metrics["touch_speed"])
+    tw = r(cohort.metrics["touch_ang_vel"])
+    tt = r(cohort.metrics["touch_tilt"])
+    xy = r(cohort.metrics["touch_xy_error_m"])
 
     def q(xs, ps):
         xs = sorted(xs)
@@ -203,12 +149,14 @@ def run_scenario(name, ic, controller_cls=RocketPDGBaseline):
     gentle = touched & (tv <= 1.0)
     report = {
         "scenario": name,
-        "episodes": n_ep,
-        "success_rate": float((outcome == 0).mean()) if n_ep else None,
-        "fatal_collision_rate": float((outcome == 1).mean()) if n_ep else None,
-        "out_of_bounds_rate": float((outcome == 2).mean()) if n_ep else None,
-        "timeout_rate": float((outcome == 3).mean()) if n_ep else None,
-        "touch_rate": float(touched.mean()) if n_ep else None,
+        "scenario_hash": scenario_hash,
+        "scripted_initial_conditions": ic,
+        **summary,
+        "fatal_collision_rate": summary["metric_counts"]["fatal_collision_rate"] / n,
+        "out_of_bounds_rate": summary["metric_counts"]["out_of_bounds_rate"] / n,
+        "timeout_rate": summary["metric_counts"]["timeout_without_stability"] / n,
+        "touch_rate": float(touched.mean()),
+        "touch_xy_error_m": q(xy[touched].tolist(), (0.1, 0.5, 0.9)),
         "touch_speed": {
             **q(tv[touched].tolist(), (0.1, 0.5, 0.9)),
             "mean": float(tv[touched].mean()) if touched.any() else None,
@@ -223,7 +171,7 @@ def run_scenario(name, ic, controller_cls=RocketPDGBaseline):
             "max": float(tw[touched].max()) if touched.any() else None,
         },
         "gentle_touches": int(gentle.sum()),
-        "success_among_gentle": (float((outcome[gentle] == 0).mean()) if gentle.any() else None),
+        "success_among_gentle": (float(success[gentle].mean()) if gentle.any() else None),
         "peak_overload_g": {
             "mean": float(out["peak_load"].mean()),
             "max": float(out["peak_load"].max()),
@@ -242,7 +190,6 @@ def run_scenario(name, ic, controller_cls=RocketPDGBaseline):
             "ignition_toggles_total": int(diag["ignitions"]),
         },
     }
-    env.close()
     return report
 
 
@@ -251,10 +198,10 @@ def main():
     for name, ic in SCENARIOS.items():
         rep = run_scenario(name, ic)
         reports.append(rep)
-        print(json.dumps(rep, indent=2), flush=True)
-    out = Path(__file__).resolve().parent.parent / "results" / "rocket" / "pdg_test_report.json"
+        print(json.dumps({k: v for k, v in rep.items() if k != "episodes"}, indent=2), flush=True)
+    out = _ROOT / "results" / "rocket" / "pdg_test_report.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(reports, indent=2))
+    write_json(out, reports)
     print(f"\nreport written to {out}")
 
 

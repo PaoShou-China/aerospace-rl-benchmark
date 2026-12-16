@@ -4,7 +4,7 @@
 Rigid-body satellite slewing under a 4- or 6-CMG control-moment-gyro
 cluster (pure-tensor RK4 at 2.5 ms): drive the attitude error below 0.05 rad
 with |omega| < 0.02 rad/s by the 1200-step (30 s) episode limit; success is
-evaluated only on the final step.
+confirmed after 41 consecutive qualifying samples (1 s).
 
 Self-contained entry: every run parameter is hard-coded below, no CLI
 arguments. Edit the constants and run `python train_satellite.py`.
@@ -187,6 +187,7 @@ def main(**overrides):
         resume=RESUME,
         clean=CLEAN,
         algo=ALGORITHM,
+        env_kwargs={"hold_seconds": 1.0, "domain_randomize": True},
         lr_schedule=LR_SCHEDULE,
         learning_rate=LEARNING_RATE,
         bc_warmstart=BC_WARMSTART,

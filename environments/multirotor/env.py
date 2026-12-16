@@ -31,6 +31,7 @@ import math
 import torch
 from tensordict import TensorDict
 from environments.common.plant import TensorPlant
+from environments.common.waypoint_audit import TraversalMetrics, capture_event, sample_courses
 from environments.common.dynamics import COMPUTE_DTYPE, euler, inverse_rotate, quat_from_euler
 from algorithms.baselines.baselines import QuadXSE3Baseline
 from environments.common.residual import ResidualActionMixin
@@ -143,9 +144,10 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         severity="moderate",
         residual=False,
         param_mismatch=None,
-        domain_randomize=None,
+        domain_randomize=False,
         warmup_iterations=None,
         aero="legacy",
+        waypoint_sampling="legacy",
     ):
         """Initialize the QuadX waypoints environment.
 
@@ -254,15 +256,18 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         self.completed_episodes = torch.zeros_like(self.episode_length_buf)
         self.completed_successes = torch.zeros_like(self.episode_length_buf)
         self.completed_metrics = {
-            "waypoints_reached": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
-            "crashes": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
-            "out_of_bounds": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
-            "timeouts": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
+            "waypoints_reached": torch.zeros_like(self.returns),
+            "crashes": torch.zeros_like(self.returns),
+            "out_of_bounds": torch.zeros_like(self.returns),
+            "timeouts": torch.zeros_like(self.returns),
         }
 
         self._seed = seed
         self.extras = dict()
         self.cfg = dict(self.task_cfg)
+        self.waypoint_sampling = waypoint_sampling
+        self.cfg["waypoint_sampling"] = waypoint_sampling
+        self.traversal = TraversalMetrics(self, CAPTURE_RADIUS)
         self.cfg["aero"] = aero
         self.cfg["realism_version"] = self.plant.realism_version
         self._init_wind(num_envs, seed, steady_wind, dryden, severity)
@@ -432,7 +437,8 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         p, _, v, wb, vb = self._observe(active)
         collision = self.plant.ground_contact
         bounds = p.norm(dim=-1) > self.bounds_radius
-        reached = self.new_distance < CAPTURE_RADIUS
+        self.traversal.record(self, active, p, v, vb)
+        reached = capture_event(self.new_distance, CAPTURE_RADIUS, collision, bounds)
         self.target_index += (reached & active).to(torch.long)
         complete = self.target_index >= NUM_TARGETS
         term = collision | bounds
@@ -488,10 +494,11 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         oob = done & self.out_of_bounds
         timeouts = done & self.truncated & ~self.complete
         reached = torch.where(done, self.target_index, 0).to(COMPUTE_DTYPE).sum()
-        self.completed_metrics["waypoints_reached"] += reached
-        self.completed_metrics["crashes"] += crashes.to(COMPUTE_DTYPE).sum()
-        self.completed_metrics["out_of_bounds"] += oob.to(COMPUTE_DTYPE).sum()
-        self.completed_metrics["timeouts"] += timeouts.to(COMPUTE_DTYPE).sum()
+        self.traversal.finish(self, done)
+        self.completed_metrics["waypoints_reached"] += torch.where(done, self.target_index, 0)
+        self.completed_metrics["crashes"] += crashes.to(COMPUTE_DTYPE)
+        self.completed_metrics["out_of_bounds"] += oob.to(COMPUTE_DTYPE)
+        self.completed_metrics["timeouts"] += timeouts.to(COMPUTE_DTYPE)
         return (
             (done & self.complete).to(COMPUTE_DTYPE).sum() / n,
             reached / n,
@@ -658,18 +665,9 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
         self.plant.zero(mask)
         # upstream WaypointHandler polar sampling: distance in [1, 0.9*dome],
         # altitude |r cos(phi)| floored at WAYPOINT_MIN_HEIGHT
-        theta = self.plant.rng.uniform(NUM_TARGETS, mask) * 2 * math.pi
-        phi = self.plant.rng.uniform(NUM_TARGETS, mask) * 2 * math.pi
-        radius = WAYPOINT_MIN_RADIUS + self.plant.rng.uniform(NUM_TARGETS, mask) * (
-            WAYPOINT_MAX_RADIUS - WAYPOINT_MIN_RADIUS
-        )
-        targets = torch.stack(
-            (
-                radius * torch.sin(phi) * torch.cos(theta),
-                radius * torch.sin(phi) * torch.sin(theta),
-                (radius * torch.cos(phi)).abs().clamp_min(WAYPOINT_MIN_HEIGHT),
-            ),
-            -1,
+        targets = sample_courses(
+            self.plant.rng, mask, WAYPOINT_MIN_RADIUS, WAYPOINT_MAX_RADIUS,
+            WAYPOINT_MIN_HEIGHT, CAPTURE_RADIUS, self.waypoint_sampling,
         )
         self.targets.copy_(torch.where(mask[:, None, None], targets, self.targets))
         legs = (self.targets[:, 1:] - self.targets[:, :-1]).norm(dim=-1)
@@ -686,7 +684,8 @@ class QuadXWaypointsEnv(BaseEnv, ResidualActionMixin):
             if self.plant.wind is not None:
                 self.plant.wind.masked_fill_(mask[:, None], 0.0)
         self.plant.warmup(mask, nonempty=nonempty)
-        self._observe(mask)
+        reset_position = self._observe(mask)[0]
+        self.traversal.reset(mask, reset_position)
         if self._sensor is not None:
             self._sensor.reset(mask)
         self.episode_length_buf.masked_fill_(mask, 0)

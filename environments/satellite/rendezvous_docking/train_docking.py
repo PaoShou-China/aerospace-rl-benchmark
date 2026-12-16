@@ -67,6 +67,7 @@ def main(**overrides):
     """Run one training. Keyword overrides (seed / out_dir / bc_warmstart /
     env_wrapper / ...) let the 5-seed orchestrator drive the same constants."""
     kwargs = dict(
+        env_kwargs={"domain_randomize": True},
         num_envs=NUM_ENVS,
         updates=UPDATES,
         seed=SEED,

@@ -96,7 +96,7 @@ def main(**overrides):
         num_learning_epochs=NUM_LEARNING_EPOCHS,
         entropy_coef=ENTROPY_COEF,
         value_loss_coef=VALUE_LOSS_COEF,
-        env_kwargs=WIND,
+        env_kwargs=dict(WIND, domain_randomize=True, waypoint_sampling="separated"),
         bc_warmstart=BC_WARMSTART,
     )
     kwargs.update(overrides)

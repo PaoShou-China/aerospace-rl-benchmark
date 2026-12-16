@@ -1,3 +1,5 @@
+> **2026-12-16 validation revision** · [Current protocol and reproduction guide](validation-v2.md). Earlier scores are historical. Landing 512/512 remains unverified on this revision. Re-evaluate transfer, attitude hold and other revised tasks before comparison.
+
 # Classical Baseline Results
 
 **English** · [简体中文](baselines.zh-CN.md)
