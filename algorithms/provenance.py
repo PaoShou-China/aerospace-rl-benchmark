@@ -77,4 +77,19 @@ def initial_hash(env, obs):
         if torch.is_tensor(x):
             h.update(str((name, x.shape, x.dtype)).encode())
             h.update(x.detach().cpu().contiguous().numpy().tobytes())
+    # Equal factor dictionaries can have different iteration order and
+    # consequently different assignments of RNG draws to physical properties.
+    for name, x in sorted((getattr(env, "_dr_scales", None) or {}).items()):
+        h.update(str(("dr", name, x.shape, x.dtype)).encode())
+        h.update(x.detach().cpu().contiguous().numpy().tobytes())
     return h.hexdigest()
+
+
+def require_landing_config(cfg):
+    """Never reinterpret an unversioned scaled checkpoint as full-scale v1."""
+    settings = cfg.get("env_kwargs") or {}
+    meta = cfg.get("benchmark") or {}
+    if (settings.get("benchmark_version") != "v1" or settings.get("aero") != "realistic"
+            or meta.get("version", "v1") != "v1"
+            or meta.get("task_id", "RocketLanding-FullScale-v1") != "RocketLanding-FullScale-v1"):
+        raise ValueError("Missing or incompatible full-scale v1 landing configuration")

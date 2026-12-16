@@ -1,4 +1,4 @@
-> **2026-12-16 评测修订**　[新版协议与复现说明](docs/validation-v2.md)。旧表仅作历史记录。着陆 512/512 尚未在本版复核，轨道转移和姿态保持等任务须按新判据重评。
+> **2026-12-16 评测修订**　[新版协议与复现说明](docs/validation-v2.md)。旧表仅作历史记录。缩比模型的 512/512 不能用于全尺寸 v1，轨道转移和姿态保持等任务须按新判据重评。
 
 <p align="center">
 <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><img src="docs/assets/aerospacerl-cover.webp" alt="AerospaceRL Benchmark" width="100%"></a>
@@ -174,7 +174,7 @@ python scripts/eval.py rocket --performance --out results/cuda_rocket
 | QuadX-Track | 25 | 4 | 40 Hz | 可见时间占比 ≥ 0.85，未坠毁 |
 | Fixedwing-Waypoints | 39 | 4 | 30 Hz | 4/4 航点误差 < 10 m |
 | Quadplane-Waypoints | 47 | 8 | 40 Hz | 4/4 航点误差 < 15 m |
-| Rocket-Landing | 30 | 7 | 40 Hz | 连续停稳 2 s；完整 v2 判据见任务说明 |
+| Rocket-Landing v1 | 30 | 7 | 40 Hz | 60 s 内连续停稳 2 s |
 | Missile-Intercept | 34 | 3 | 60 Hz | 脱靶距离 < 15 m |
 
 ### 航天器 · 4 个任务
@@ -191,7 +191,7 @@ python scripts/eval.py rocket --performance --out results/cuda_rocket
 [method/README.zh-CN.md](docs/method/README.zh-CN.md)。
 
 基线成功率及其评测条件见
-[baselines.zh-CN.md](docs/baselines.zh-CN.md)。数值按任务、按控制器分别报告，不构成跨任务排名。历史 v1 瞬时成功率与当前两种物理模型的持续稳定判据不可混用。
+[baselines.zh-CN.md](docs/baselines.zh-CN.md)。数值按任务、按控制器分别报告，不构成跨任务排名。着陆仅保留[全尺寸 v1](docs/landing-validation.md)。
 
 ## 仓库结构
 

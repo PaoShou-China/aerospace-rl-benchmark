@@ -1,4 +1,4 @@
-> **2026-12-16 validation revision** · [Current protocol and reproduction guide](validation-v2.md). Earlier scores are historical. Landing 512/512 remains unverified on this revision. Re-evaluate transfer, attitude hold and other revised tasks before comparison.
+> **2026-12-16 validation revision** · [Current protocol and reproduction guide](validation-v2.md). Earlier scores are historical. The archived scaled 512/512 score does not apply to full-scale v1. Re-evaluate transfer, attitude hold and other revised tasks before comparison.
 
 # Task Overview
 
@@ -14,7 +14,7 @@ dynamics. Every task exposes the same `step` / `reset` / buffer contract.
 | QuadX-Track | `QuadXTrackEnv` | URDF Crazyflie 2.x (240 Hz) + rate PID, kinematic ground target, geometric camera | 25 | 4 | 40 Hz | 1200 steps · 30 s | visible-time fraction ≥ 0.85, no crash |
 | Fixedwing-Waypoints | `FixedwingWaypointsEnv` | URDF 2.35 kg UAV (240 Hz) + blade-element aero | 39 | 4 | 30 Hz | 3600 steps · 120 s | 4/4 waypoints < 10 m |
 | Quadplane-Waypoints | `QuadplaneWaypointsEnv` | URDF hybrid UAV (240 Hz): 4 quad motors, fixed-wing surfaces, forward pusher | 47 | 8 | 40 Hz | 1200 steps · 30 s | 4/4 waypoints < 15 m |
-| Rocket-Landing | `RocketLandingEnv` | URDF F9-class booster (240 Hz) + grid fins, gimbal | 30 | 7 | 40 Hz | 1200 steps · 30 s | pad contact, \|v\| < 0.02 m/s, \|ω\| < 0.02 rad/s, tilt < 0.1 rad for 2 s (81 samples) |
+| Rocket-Landing v1 | `RocketLandingEnv` | URDF F9-class booster (240 Hz) + grid fins, gimbal | 30 | 7 | 40 Hz | 2400 steps · 60 s | pad contact, \|v\| < 0.1 m/s, \|ω\| < 0.02 rad/s, tilt < 5° for 2 s (81 samples) |
 | Missile-Intercept | `MissileInterceptEnv` | URDF 150 kg missile (240 Hz) + tail-fin aero, boost-coast engine, kinematic 3-DOF target | 34 | 3 | 60 Hz | 900 steps · 15 s | miss distance < 15 m (proximity fuse, any physics substep) |
 | Satellite attitude (CMG) | `SatelliteAttitudeEnv` | rigid body + 4-CMG cluster, RK4 2.5 ms | 27 | 4 | 40 Hz | 1200 steps · 30 s | att. error < 0.05 rad and \|ω\| < 0.02 rad/s for 1 s; \|ω\| > 10 rad/s fails |
 | Low-thrust transfer | `LowThrustTransferEnv` | two-body gravity + 3-axis 10 mN EP, RK4 10 s | 8 | 3 | 300 s/step | 166 steps ≈ 5 revs | perigee gain ≥10 km, absolute apogee drift ≤4 km, fuel ≤12 g |

@@ -59,7 +59,7 @@ class RocketVariation:
         self.gimbal_tau = one * 0.01
         self.gimbal_bias = torch.zeros((n, 2), device=device, dtype=COMPUTE_DTYPE)
         self.wind = torch.zeros((n, 3), device=device, dtype=COMPUTE_DTYPE)
-        # Match the research v2 stream: construction draw, then reset draw.
+        # Preserve the random stream: construction draw, then reset draw.
         self.sample(torch.ones(n, device=device, dtype=torch.bool))
 
     def sample(self, mask):
@@ -98,7 +98,7 @@ class LandingMetrics:
     truncation does not. No reset/warmup sample contributes to the dwell.
     """
 
-    def __init__(self, n, device, agent_hz, velocity_limit=0.02, spin_limit=0.02, tilt_limit=0.1):
+    def __init__(self, n, device, agent_hz, velocity_limit=0.1, spin_limit=0.02, tilt_limit=math.radians(5.0)):
         self.required_samples = math.ceil(2.0 * agent_hz) + 1
         self.velocity_limit = velocity_limit
         self.spin_limit = spin_limit

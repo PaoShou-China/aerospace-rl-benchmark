@@ -1,3 +1,5 @@
+> Historical controller notes. See the [full-scale v1 protocol](../landing-validation.md) for the active evaluation conditions.
+
 # Rocket-Landing Baseline: Analytic ZEM/ZEV Powered-Descent Guidance (`RocketPDGBaseline`)
 
 **English** · [简体中文](baseline-rocket-pdg.zh-CN.md)

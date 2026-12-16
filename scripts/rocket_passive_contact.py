@@ -36,8 +36,8 @@ def main():
         u = torch.rand(
             n, 5, generator=torch.Generator().manual_seed(a.seed + 1), dtype=torch.float64
         ).to(d)
-        position = torch.zeros(n, 3, device=d, dtype=torch.float64)
-        position[:, 2] = 2.575 + 0.001 + 0.019 * u[:, 0]
+        position = torch.zeros(n, 3, device=d, dtype=env.plant.state()[0].dtype)
+        position[:, 2] = env.plant.params["contact_params"]["rest_base_z"] + 0.001 + 0.019 * u[:, 0]
         angles = torch.zeros_like(position)
         angles[:, 2] = math.pi * (2 * u[:, 4] - 1)
         velocity = torch.zeros_like(position)

@@ -12,7 +12,7 @@ on these tasks is a transfer experiment.
 |---|---|---|
 | QuadX, fixed wing, quadplane | Four-point traversal with violation precedence | [Geometry, diagnostics and command ablations](waypoint-audit.md) |
 | QuadX-Track | Visibility-constrained tracking with geometric observations | [Outages, recovery and full-episode RMSE](waypoint-audit.md) |
-| Reusable booster | Scaled v2 and full-scale v1 are separate physical plants | [Landing events and first-episode accounting](landing-validation.md) |
+| Reusable booster | Full-scale v1 only, 60 s horizon | [Landing events and first-episode accounting](landing-validation.md) |
 | Satellite | CMG attitude acquisition with one second of sampled dwell | [Hold and actuator metrics](space_missions.md) |
 | Transfer | FP64 terminal geometry and propellant constraints | [Tolerances, reference solution and CPU results](transfer-validation.md) |
 | Docking, rendezvous | Translational terminal approach and standoff entry | [CWH geometry and resource metrics](space_missions.md) |
@@ -52,7 +52,7 @@ task/method subsets write to separate folders. Seed subsets are development runs
 
 For each evaluation seed, compare one complete first episode per replica.
 Initial hashes include policy observations and available reference arrays.
-They detect mismatches in sampled inputs but cannot certify identical hidden
+They include available per-replica DR scale tensors and sampled inputs but cannot certify identical unrecorded
 physical parameters, sensor noise or subsequent disturbances. Distinguish
 first-episode task_metrics from all_episode_metrics and controller diagnostics
 that span the collection window. Command statistics concern clipped normalized
@@ -82,7 +82,7 @@ python scripts/baseline_eval.py docking --out "$run" --seed 1011 --profile E1 --
 | E4 | Enhanced | Explicit training ranges | Dryden 0.3 |
 | E5 | Enhanced | Predeclared disjoint shifts | Dryden 0.3 |
 
-E0 changes the physical model only. It does not recover historical scoring or
+E0 is unavailable for full-scale landing. It changes the physical model only. It does not recover historical scoring or
 sampling. Tasks without a wind selector support E1, E2 and E5. E2/E4/E5
 require an explicitly randomized training configuration. For E5 pass the same
 --ood-ranges JSON file to both commands. Each supplied factor must be positive,
@@ -100,6 +100,15 @@ layout, normalization, task version or command semantics between compared arms.
 3. Report constraint violations and continuous costs alongside binary success.
    Evaluate hold-duration sensitivity and platform agreement using paired
    seeds. An independent test set must stay outside parameter selection.
-4. Retain the historical landing 512/512 as unreproduced under this revision
-   until a full matched replay is available. Never infer a new score from an
+4. Exclude the old scaled landing 512/512 from full-scale results. Never infer a new score from an
    archived report or a short training smoke test.
+
+## Cost and validity amendment
+
+BC warm starts run inside each formal training job. The rollout collector
+propagates simulation errors and rejects invalid observations, actions and
+rewards. Training reports distinguish PPO interactions from expert samples.
+The summary totals include expert collection and fitting, including pairs
+later excluded during curation. These costs do not include offline tuning.
+Time to 90% of a nonpositive final success level is undefined. Different
+methods may have different final levels, so also inspect fixed-budget scores.

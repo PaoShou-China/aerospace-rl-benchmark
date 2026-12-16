@@ -22,11 +22,13 @@ def main():
     p.add_argument("--backend", choices=("cpu", "gpu"), default="gpu")
     p.add_argument("--variation", choices=("nominal", "shifted", "stress"), default="nominal")
     p.add_argument("--agent-hz", type=int, choices=(40, 60), default=40)
-    p.add_argument("--benchmark-version", choices=("v1", "v2"), default="v2")
+    p.add_argument("--benchmark-version", choices=("v1",), default="v1")
     p.add_argument("--num-envs", type=int, default=128)
     p.add_argument("--seeds", type=int, nargs="+", default=[1000007, 2000007, 3000007, 4000007])
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = p.parse_args()
+    if a.worker and len(a.seeds) != 1:
+        p.error("each worker requires exactly one seed")
     if a.num_envs < 1 or len(a.seeds) != len(set(a.seeds)):
         p.error("positive num-envs and unique seeds required")
     if (a.out / "evaluation.json").exists():
@@ -59,6 +61,10 @@ def main():
                 check=True,
             )
             reports.append(json.loads((dest / "evaluation.json").read_text()))
+        for seed, item in zip(a.seeds, reports):
+            if (item["seed"] != seed or not item["complete"] or item["episodes_finished"] != a.num_envs
+                    or any(item[k] != reports[0][k] for k in ("benchmark", "git_commit", "source_sha256", "versions"))):
+                raise RuntimeError("Incomplete or mixed landing cohorts")
         n = sum(r["episodes_finished"] for r in reports)
         k = sum(r["successes"] for r in reports)
         z = 1.959963984540054
@@ -74,7 +80,9 @@ def main():
             seeds=a.seeds,
             num_envs_per_cohort=a.num_envs,
             benchmark=reports[0]["benchmark"],
-            formal_512=(len(a.seeds) == 4 and a.num_envs == 128),
+            git_commit=reports[0]["git_commit"],
+            git_dirty=any(r["git_dirty"] for r in reports),
+            cohort_size_512=(len(a.seeds) == 4 and a.num_envs == 128),
             cohorts=[
                 {k: v for k, v in r.items() if k != "episodes"} for r in reports
             ],
@@ -90,18 +98,22 @@ def main():
     from algorithms.baselines.baselines import build_baseline  # noqa: E402
     from scripts.first_episode import FirstEpisodes  # noqa: E402
 
+    from algorithms.provenance import revision, initial_hash
+    source = revision()
+    torch.manual_seed(a.seeds[0])
     env = RocketLandingEnv(
         a.num_envs,
         a.backend,
         a.seeds[0],
         variation=a.variation,
         agent_hz=a.agent_hz,
-        benchmark_version=a.benchmark_version,
+        benchmark_version=a.benchmark_version, aero="realistic", domain_randomize=False,
     )
     try:
         controller = build_baseline("rocket", env)
         cohort = FirstEpisodes(env)
         obs = env.get_observations()
+        scenario = initial_hash(env, obs)
         initial_sha = hashlib.sha256(obs["policy"].cpu().numpy().tobytes()).hexdigest()
         with torch.no_grad():
             for step in range(env.max_steps):
@@ -110,9 +122,11 @@ def main():
                 cohort.update(env)
                 if step % 32 == 0 and cohort.finished():
                     break
+        if source != revision():
+            raise RuntimeError("Source changed during evaluation")
         report = cohort.report()
         report.update(
-            benchmark=env.cfg["benchmark"],
+            **source, scenario_hash=scenario, benchmark=env.cfg["benchmark"],
             backend=a.backend,
             seed=a.seeds[0],
             controller=controller.name,

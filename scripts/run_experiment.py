@@ -129,6 +129,13 @@ def validate_train(out, task, method, seed):
     _require(run.get("task_id") == task and run.get("algo") == "ppo", "task or algorithm mismatch")
     _require(cfg.get("experiment_meta", {}).get("method") == method, "method mismatch")
     _require(bool(cfg.get("bc_warmstart")) == (method == "bc_ppo"), "BC mismatch")
+    if method == "bc_ppo":
+        bc = cfg["bc_warmstart"]
+        _require(bc.get("pairs_collected", 0) > 0 and bc.get("initialization_seconds", 0) > 0
+                 and run.get("expert_transitions") == bc["pairs_collected"]
+                 and run.get("total_transitions") == run["transitions"] + bc["pairs_collected"]
+                 and run.get("total_learning_seconds") == run["train_wall_seconds"] + bc["initialization_seconds"],
+                 "missing BC costs or inconsistent totals")
     residual = cfg.get("residual") or {}
     _require(bool(residual.get("controller")) == (method == "residual_ppo"), "residual mismatch")
     for key in ("transitions", "train_wall_seconds", "updates"):
@@ -261,28 +268,9 @@ def _train_one(job, attempts=3):
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
 
-    # BC 初始化：bc_ppo 复用同 task+seed 的共享 BC checkpoint
-    bc_dir = OUT_ROOT / task / "bc_shared" / _commit() / f"seed_{seed}"
-    ckpt = bc_dir / "bc_checkpoint.pt"
-    bc_src = "None"
-    if method == "bc_ppo":
-        from algorithms.warmstart.bc_warmstart import BC_DEFAULTS, bc_recipe_matches
-
-        recipe = _bc_recipe(task)
-        expected = {**BC_DEFAULTS, **recipe}
-        if ckpt.exists() and not bc_recipe_matches(str(ckpt), task, expected):
-            log(f"STALE {task}/seed_{seed}: BC recipe changed, refitting")
-            ckpt.unlink(missing_ok=True)
-            (bc_dir / (ckpt.name + ".recipe.json")).unlink(missing_ok=True)
-        if not ckpt.exists():
-            log(f"BC    {task}/seed_{seed}")
-            _run_bc_init(task, seed, bc_dir, ckpt)
-        bc_src = (
-            "{'steps': %r, 'epochs': %d, 'batch_size': %d, 'lr': %g,"
-            " 'fit_critic': %s, 'checkpoint': %r}"
-            % (recipe["steps"], recipe["epochs"], recipe["batch_size"],
-               recipe["lr"], recipe["fit_critic"], str(ckpt))
-        )
+    # Fit once inside the training run so its report includes all expert
+    # interactions and fitting time. No external BC cache can bypass validation.
+    bc_src = repr(_bc_recipe(task)) if method == "bc_ppo" else "None"
 
     # 写临时 runner 脚本（每次尝试重写），避免 python -c 的引号嵌套问题
     proc = None
@@ -314,39 +302,6 @@ def _run_script(source, timeout=None):
             [sys.executable, str(script)], cwd=_ROOT,
             capture_output=True, text=True, timeout=timeout,
         )
-
-
-def _run_bc_init(task, seed, bc_dir, ckpt):
-    """生成共享 BC 初始化 checkpoint（同 task+seed 的 bc_ppo 复用）。"""
-    bc_dir.mkdir(parents=True, exist_ok=True)
-    proc = _run_script(_bc_init_template(task, seed, str(bc_dir), str(ckpt)), timeout=3600)
-    if proc.returncode != 0:
-        raise RuntimeError(f"BC init failed: {proc.stderr[-500:]}")
-
-
-def _bc_init_template(task, seed, bc_dir, ckpt):
-    """BC 初始化：调用训练模块的 main(updates=0)，只跑 BC 预热并保存 checkpoint。"""
-    recipe = _bc_recipe(task)
-    return (
-        "import sys; sys.path.insert(0, %r)\n"
-        "from %s import main\n"
-        "main(\n"
-        "    seed=%d,\n"
-        "    out_dir=%r,\n"
-        "    updates=0,\n"
-        "    clean=True,\n"
-        "    performance=True,\n"
-        "    bc_warmstart={\n"
-        "        'steps': %r, 'epochs': %d, 'batch_size': %d, 'lr': %g,\n"
-        "        'fit_critic': %s, 'save_checkpoint': %r,\n"
-        "    },\n"
-        ")\n"
-        % (
-            str(_ROOT), TRAIN_MODULES[task], seed, bc_dir,
-            recipe["steps"], recipe["epochs"], recipe["batch_size"],
-            recipe["lr"], recipe["fit_critic"], ckpt,
-        )
-    )
 
 
 def _runner_template(task, method, seed, out, bc_src):

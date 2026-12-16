@@ -16,6 +16,18 @@ def lower_tail(values, fraction=0.05):
 
 
 
+def task_means(report):
+    """Contact-only sums have one contribution per touched episode."""
+    counts = report["metric_counts"]
+    means = {}
+    for name, total in counts.items():
+        denominator = report["episodes_finished"]
+        if name in {"touch_speed", "touch_ang_vel", "touch_tilt", "touch_xy_error_m"}:
+            denominator = counts["pad_touch_rate"]
+        means[name] = total / denominator if denominator else None
+    return means
+
+
 class FirstEpisodes:
     def __init__(self, env):
         self.seen = torch.zeros(env.num_envs, device=env.device, dtype=torch.bool)

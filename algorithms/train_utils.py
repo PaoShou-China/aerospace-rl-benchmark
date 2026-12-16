@@ -430,13 +430,15 @@ def run_training(
     env_kwargs = dict(env_kwargs or {})
     # A saved rocket contract pins the physical variation and policy rate.
     # Resuming optimization must not silently change its physics/score.
-    if resume and env_cls.__name__ == "RocketLandingEnv" and (out / "config.json").exists():
-        saved = json.loads((out / "config.json").read_text()).get("env_kwargs") or {}
-        for key, default in (("benchmark_version", "v2"), ("aero", "legacy"), ("variation", "nominal"), ("agent_hz", 40)):
-            value = saved.get(key, default)
-            if key in env_kwargs and env_kwargs[key] != value:
+    if resume and env_cls.__name__ == "RocketLandingEnv":
+        from algorithms.provenance import require_landing_config
+        previous = json.loads((out / "config.json").read_text())
+        require_landing_config(previous)
+        saved = previous["env_kwargs"]
+        for key, value in env_kwargs.items():
+            if key not in saved or json.loads(json.dumps(value)) != saved[key]:
                 raise ValueError(f"Cannot change {key} while resuming; start a separate run")
-            env_kwargs[key] = value
+        env_kwargs = dict(saved)
     if performance and backend == "gpu":
         # Process-global backend selection must precede the first env/scene.
         from algorithms.performance import configure_backend
@@ -511,6 +513,7 @@ def run_training(
     # Persist the contract before training, including interrupted runs.
     write_json(out / "config.json", cfg)
     _init_seconds = time.perf_counter() - _t0
+    bc_start = time.perf_counter()
     if bc_warmstart:
         if algo != "ppo":
             raise ValueError("bc_warmstart is PPO-only")
@@ -808,6 +811,7 @@ def run_training(
                 bc_report["pairs_val"] = 0 if val is None else val["obs"].shape[0] * val["obs"].shape[1]
                 bc_report["bc_val_fraction"] = frac
                 bc_report["fit_wall_seconds"] = round(time.perf_counter() - _t_fit, 1)
+            bc_report["initialization_seconds"] = time.perf_counter() - bc_start
             bc_warmstart = {**bc_cfg, **bc_report}
             if bc_cfg.get("save_checkpoint"):
                 _save_runner(runner, bc_cfg["save_checkpoint"])
@@ -1199,6 +1203,10 @@ def run_training(
         report["experiment_meta"] = copy.deepcopy(experiment_meta)
     if isinstance(bc_warmstart, dict):
         report["bc_warmstart"] = bc_warmstart
+    bc = bc_warmstart if isinstance(bc_warmstart, dict) else {}
+    report["expert_transitions"] = int(bc.get("pairs_collected", 0))
+    report["total_transitions"] = report["transitions"] + report["expert_transitions"]
+    report["total_learning_seconds"] = elapsed + bc.get("initialization_seconds", 0.0)
     # Persist a slim run.json: per-env completed_* lists (num_envs entries)
     # bloat the file for no downstream benefit; summarize.py only needs the
     # totals. The returned report keeps the full lists for evolve_reward.py's

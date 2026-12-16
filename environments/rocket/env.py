@@ -1,63 +1,5 @@
-"""Reusable booster landing with sampled two-second stability scoring.
-
-The historical PyFlyt-based scaled task (v2) and full-scale task (v1)
-have distinct contracts. See docs/landing-validation.md. Reward events
-and first contact are tracked separately from primary success.
-
-Concretely, relative to the previous staged port (all measured/documented
-there), these upstream behaviours are KEPT:
-  * Pad contact does NOT terminate the episode (upstream L231-263): on a
-    contact inner step the rocket is fatal iff the PREVIOUS inner-step speed
-    exceeds 1.0 m/s or 0.35 rad/s; it "lands" (success) iff that
-    speed is <0.02 m/s and <0.02 rad/s with tilt <0.1; otherwise the episode
-    CONTINUES and the rocket may settle on the pad. Success is therefore an
-    on-pad settling process, not a one-shot quantum touch.
-  * Initial conditions follow upstream begin_reset with the options the
-    landing task passes (randomize_drop=True, accelerate_drop=True):
-    xy in +/-20 m (max_displacement*0.1), z in [400, 450] (ceiling*0.8..0.9),
-    euler orn in +/-0.3 rad per axis, vz = -100 m/s, zero angular velocity.
-    Upstream quirk reproduced: the random linear/angular velocities in
-    begin_reset never fire because the option key is misspelled
-    ("randoimize_drop" vs "randomize_drop"), so only the -100 m/s drop speed
-    applies. The earlier staged drop (at-rest z=150) was tied to the dropped
-    v3 reward and is reverted.
-  * Action box is the upstream 7-dim finlet mixer convention: dims 0-2 are
-    the finlet (x, y, yaw) demands in [-1,1] and the plant mixes them onto
-    the four grid-fin hinge servos; ignition (dim 3) and throttle (dim 4)
-    in [0,1] -- uniform exploration fires the engine on ~50% of steps,
-    exactly like upstream; gimbals (dims 5-6) in [-1,1].
-
-Reward (2026-10-28 'v5', auxiliary terms potential-based): dense per-POLICY-step
-shaping. v4 kept a pure dive net-negative per step but ignored that a fatal crash
-also ends the hover-cost stream: PPO converged to +100 returns by diving onto the
-pad at 5 m/s, with zero successes in 65.5M transitions. v5 adds a feasible
-descent-speed corridor and a one-shot fatal penalty; the successful-settle and
-contact terms are unchanged. The state-only auxiliary terms (hold, decel,
-corridor, attitude) are folded into the potential
-  Phi_aux(s) = HOLD_COEF/(||p_xy||+0.1)
-               - CORRIDOR_COEF*relu(-vz - v_allow(z))
-               - DECEL_COEF*exp(-z)*|vz|
-               - YAW_COEF*|w_yaw| - TILT_COEF*||rpy_xy||,
-each contributing Phi_aux(s_t) - Phi_aux(s_{t-1}). The remaining per-step form is
-  r = -HOVER_COST                                time pressure, always
-      + LATERAL_COEF*(d_xy_prev - d_xy)          telescoping pad approach
-      + DESCENT_COEF*(z_prev - z)                descent progress
-      + contact: CONTACT_BASE - CONTACT_VEL_COEF*|vz| per pad-contact step
-      - FATAL_COST once on a new terminal transition (500: a dive-crash return
-        becomes negative instead of escaping the remaining hover cost)
-      + SUCCESS_BONUS once on first settle (5000 >> gamma*c/(1-gamma)~70,
-        so delaying a reachable success is never profitable).
-v_allow = 0.5+sqrt(2*2*z), conservative vs ~3.55 m/s^2 nominal maximum net decel.
-Success still does NOT truncate; the settled contact stream keeps paying.
-
-Port details: 40 Hz policy / 120 Hz control / 240 Hz physics (all rates read
-from the plant, none hardcoded), 1200 policy steps (30 s) truncation, bounds
-||p_xy||>200 or z>500, any
-non-pad contact or z<0 is fatal, obs = [body omega, quat, body v, p,
-action (7), aux(9), pad contact flag] (30 dims), 5% starting fuel, reignitable
-engine with the per-physics-step ignition>0.5 rule.
-
-Success: pad contact with |v|<0.02, |omega|<0.02, tilt<0.1 (upstream values).
+"""Full-scale reusable booster landing with two seconds of sampled stability.
+See docs/landing-validation.md for the v1 scoring and evaluation contract.
 """
 
 import math
@@ -93,7 +35,7 @@ SUCCESS_BONUS = 5000.0  # one-shot on first settle-success (B >> gamma*c/(1-gamm
 CORRIDOR_COEF = 8.0  # per-step potential penalty per m/s above the feasible
 # descent corridor (2026-11-17 calibration; worst-case potential range ~500).
 CORRIDOR_ACCEL = 2.0  # m/s^2; nominal net decel is ~3.55, leaving control margin
-CORRIDOR_V0 = 0.5  # m/s terminal descent allowance, below the 1.0 fatal threshold
+CORRIDOR_V0 = 0.5  # m/s shaping reference, separate from success
 FATAL_COST = 500.0  # one-shot on a new terminal transition, not per contact step
 
 REWARD_KEYS = (
@@ -201,30 +143,11 @@ def rocket_shaping(
 
 
 class RocketLandingEnv(BaseEnv, ResidualActionMixin):
-    """Rocket vertical-landing RL environment.
+    """Full-scale v1. Observe 30 channels and supply seven normalized commands.
 
-    Task objective: land a six-spherical-pad booster on the ground pad with
-    |v| < 0.02 m/s, |omega| < 0.02 rad/s and tilt < 0.1 rad. The agent
-    observes a float32 tensor of body angular velocity (3), quaternion xyzw
-    (4), body-frame velocity (3), world position (3), last physical action
-    (7), auxiliary signals (9), plus a 1-dim pad
-    contact flag (total 30). Actions are 7-D: finlet x/y/yaw demands [-1, 1],
-    ignition [0, 1], throttle [0, 1], and TVC gimbals (2, [-1, 1]); the plant
-    mixes them onto four grid-fin servos. Termination: fatal on any non-pad
-    contact with speed > 1.0 m/s or spin > 0.35 rad/s, |p_xy| > 200 m, or
-    z < 0 m; truncation at max_steps = 30 * agent_hz (30 s). The plant uses
-    40/60 Hz agent / 120 Hz control / 240 Hz physics. Domain randomization
-    covers thrust (0.97, 1.03); mass stays nominal by default.
+    Contact alone does not complete the task. Record both ever-stable and
+    terminal stability over the 60 second horizon.
     """
-    # Upstream ICs (unchanged): xy +/-20 m, z [400,450], euler +/-0.3 rad.
-    # Success criteria (pad contact thresholds) are untouched. Wind is
-    # optional via the steady_wind/dryden ctor kwargs; calm air reproduces
-    # the benchmark bit-for-bit.
-    ic_xy_half = 20.0  # spawn xy half-range [m]
-    ic_z_min = 400.0  # spawn z lower bound [m] (span 50 fixed)
-    ic_euler_half = 0.3  # spawn euler per-axis half-range [rad]
-    # conventional controller: ZEM/ZEV powered-descent guidance + TVC/fin attitude
-    # PD (baselines.py; reuses the env's unified 7-dim finlet mixer convention)
     conventional_controller = RocketPDGBaseline
     PERTURBABLE_PARAMS = {
         "thrust": 1.0,
@@ -266,12 +189,12 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         reward=None,
         variation="nominal",
         agent_hz=None,
-        benchmark_version="v2",
+        benchmark_version="v1",
         residual=False,
         param_mismatch=None,
         domain_randomize=False,
         warmup_iterations=None,
-        aero="legacy",
+        aero="realistic",
         measured_wind=None,
     ):
         """Initialize the RocketLanding environment.
@@ -281,31 +204,32 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         components, landing metrics, domain-randomization counters), and
         finalize with a reset().
         """
-        if benchmark_version not in ("v1", "v2"):
-            raise ValueError(benchmark_version)
+        if benchmark_version != "v1" or aero != "realistic":
+            raise ValueError("Rocket requires full-scale v1 with realistic aero. Use the original revision for legacy data.")
         from environments.common.rocket_benchmark import VARIATIONS, LandingMetrics
 
         if variation not in VARIATIONS:
             raise ValueError(variation)
         if measured_wind is not None:
             other_wind = steady_wind is not None or VARIATIONS[variation]["wind"] != (0.0, 0.0)
-            if benchmark_version != "v1" or other_wind:
+            if other_wind:
                 raise ValueError(
                     "Measured wind requires full-scale v1 with no added steady or variation wind"
                 )
         self.measured_wind = measured_wind
         self.benchmark_version = benchmark_version
-        self.f9_real = benchmark_version == "v1"
-        # Both supported versions use a 40 Hz policy by default.
+        self.f9_real = True
         if agent_hz is None:
             agent_hz = 40
+        if type(agent_hz) is not int or agent_hz not in (40, 60):
+            raise ValueError("Rocket v1 supports 40 or 60 Hz")
         self.num_envs = num_envs
         self.task_cfg = {
             "vehicle": "rocket",
             "num_envs": num_envs,
             "backend": backend,
             "implementation": "fully_tensorized",
-            "task_defaults": "PyFlyt 0.29.0",
+            "task_defaults": "RocketLanding-FullScale-v1",
         }
         self.clip_actions = 1.0
         # reward coefficients (module defaults; `reward` overrides per-key for
@@ -365,13 +289,13 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
                 f"(use 40 or 60)"
             )
         self.inner_steps = int(self.plant.control_hz // agent_hz)
-        self.max_steps = (60 if self.f9_real else 30) * agent_hz
+        self.max_steps = 60 * agent_hz
         self.landing_metrics = LandingMetrics(
             num_envs,
             self.device,
             agent_hz,
-            velocity_limit=0.1 if self.f9_real else 0.02,
-            tilt_limit=math.radians(5.0) if self.f9_real else 0.1,
+            velocity_limit=0.1,
+            tilt_limit=math.radians(5.0),
         )
         self.max_episode_length = self.max_steps + 2
         # Unified 7-dim upstream finlet mixer convention (matches external benchmark):
@@ -413,14 +337,10 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self._vz_start = torch.zeros(num_envs, device=self.device, dtype=COMPUTE_DTYPE)
         self._rpy_start = torch.zeros((num_envs, 3), device=self.device, dtype=COMPUTE_DTYPE)
         self._wb_start = torch.zeros((num_envs, 3), device=self.device, dtype=COMPUTE_DTYPE)
-        self._complete_start = torch.zeros(num_envs, device=self.device, dtype=torch.bool)
         self._stable_start = torch.zeros(num_envs, device=self.device, dtype=torch.bool)
         self._terminated_start = torch.zeros(num_envs, device=self.device, dtype=torch.bool)
         self._contact_any = torch.zeros(num_envs, device=self.device, dtype=torch.bool)
         self._contact_vz = torch.zeros(num_envs, device=self.device, dtype=COMPUTE_DTYPE)
-        # The enhanced v2 reward uses a 0.5 s dwell. Evaluation uses 2 s in both modes.
-        self._touch_dwell_steps = max(int(round(0.5 * self.plant.control_hz)), 1)
-        self.touch_dwell = torch.zeros(num_envs, device=self.device, dtype=torch.long)
         self.touch_speed = torch.zeros(num_envs, device=self.device, dtype=COMPUTE_DTYPE)
         self.touch_ang_vel = torch.zeros_like(self.touch_speed)
         self.touch_tilt = torch.zeros_like(self.touch_speed)
@@ -466,13 +386,10 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         rocket_model_dir = (
             Path(__file__).parents[1] / "common/original_pyflyt/models/vehicles/rocket"
         )
-        model = rocket_model_dir / {
-            "v1": "rocket_falcon9_stage1.urdf",
-            "v2": "rocket_v2.urdf",
-        }[benchmark_version]
+        model = rocket_model_dir / "rocket_falcon9_stage1.urdf"
         primary_metric = "ever_stable_2s"
         self.cfg["benchmark"] = dict(
-            task_id="RocketLanding-FullScale-v1" if self.f9_real else "RocketLanding-Scaled-v2",
+            task_id="RocketLanding-FullScale-v1",
             aero=aero,
             velocity_limit_m_s=self.landing_metrics.velocity_limit,
             spin_limit_rad_s=self.landing_metrics.spin_limit,
@@ -484,12 +401,12 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
             policy_hz=agent_hz,
             control_hz=self.plant.control_hz,
             physics_hz=self.plant.physics_hz,
-            horizon_seconds=60 if self.f9_real else 30,
+            horizon_seconds=60,
             stable_samples=self.landing_metrics.required_samples,
             primary_metric=primary_metric,
             collision_asset_sha256=hashlib.sha256(model.read_bytes()).hexdigest(),
             physics_and_success_predicate_modified=True,
-            integration="native-main-v2",
+            integration="full-scale-v1",
             external_wind=self.cfg.get("wind"),
         )
         self._seed = seed
@@ -661,7 +578,6 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self._vz_start.copy_(v_start[:, 2])
         self._rpy_start.copy_(euler(q_start))
         self._wb_start.copy_(inverse_rotate(q_start, w_start))
-        self._complete_start.copy_(self.complete)
         self._stable_start.copy_(self.landing_metrics.ever_stable)
         self._terminated_start.copy_(self.terminated)
         self._contact_any.fill_(False)
@@ -684,37 +600,14 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         # Upstream compute_base_term_trunc_reward: any contact other than
         # (rocket, pad) is a fatal collision, as is dropping below ground.
         collision = self.plant.ground_contact | (p[:, 2] < 0)
-        if self.f9_real:
-            bounds = (p[:, :2].norm(dim=-1) > 1000) | (p[:, 2] > 3000)
-        else:
-            bounds = (p[:, :2].norm(dim=-1) > 200) | (p[:, 2] > 500)
+        bounds = (p[:, :2].norm(dim=-1) > 1000) | (p[:, 2] > 3000)
         touch = self.plant.pad_contact & active
         speed0 = vb0.norm(dim=-1)
         spin0 = wb0.norm(dim=-1)
         tilt0 = rpy[:, :2].norm(dim=-1)
-        # Upstream L231-263: on a pad-contact step judge the PREVIOUS
-        # inner-step speed magnitude (= speed0/spin0 here, the state at the
-        # start of this inner step): >1.0 m/s or >0.35 rad/s is fatal;
-        # <0.02/<0.02 with tilt<0.1 is a landed success; anything in between
-        # keeps simulating (on-pad settling).
-        if self.f9_real:
-            hard_touch = (speed0 > 6.0) | (spin0 > 0.35) | (tilt0 > math.radians(15.0))
-            fatal = collision | (touch & hard_touch)
-            complete = torch.zeros_like(touch)
-        else:
-            fatal = collision | (touch & ((speed0 > 1.0) | (spin0 > 0.35)))
-            if self.plant.realistic:
-                settled = touch & ~fatal & (spin0 < 0.02) & (speed0 < 0.02) & (tilt0 < 0.1)
-                self.touch_dwell.copy_(
-                    torch.where(
-                        settled, self.touch_dwell + 1, torch.zeros_like(self.touch_dwell)
-                    )
-                )
-                complete = settled & (self.touch_dwell >= self._touch_dwell_steps)
-            else:
-                complete = (
-                    touch & ~fatal & (spin0 < 0.02) & (speed0 < 0.02) & (tilt0 < 0.1)
-                )
+        # Impact classification uses the pre-contact speed and spin.
+        hard_touch = (speed0 > 6.0) | (spin0 > 0.35) | (tilt0 > math.radians(15.0))
+        fatal = collision | (touch & hard_touch)
         new_touch = touch & ~self.touch_flag
         self.touch_flag |= new_touch
         self.touch_speed.copy_(torch.where(new_touch, speed0, self.touch_speed))
@@ -725,7 +618,6 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         # and the world descent speed at the FIRST contact inner step
         self._contact_vz.copy_(torch.where(touch & ~self._contact_any, v0[:, 2], self._contact_vz))
         self._contact_any |= touch
-        self.complete |= complete & active
         self.fatal_collision |= fatal & active
         term = fatal | bounds
         # success does NOT truncate: the rocket keeps earning the settled
@@ -748,23 +640,15 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self.landing_metrics.update(
             self.obs_pad.bool(), v, wb, rpy[:, :2].norm(dim=-1), self.terminated
         )
-        if self.f9_real:
-            self.complete.copy_(self.landing_metrics.ever_stable)
-        newly_success = (
-            self.landing_metrics.ever_stable & ~self._stable_start
-            if self.f9_real
-            else self.complete & ~self._complete_start
+        self.complete.copy_(self.landing_metrics.ever_stable)
+        newly_success = self.landing_metrics.ever_stable & ~self._stable_start
+        shaping_cfg = dict(
+            self.reward_cfg,
+            dry_mass=25600.0,
+            fuel_full=self.plant.params["propellant_params"]["total_fuel"],
+            max_thrust=self.plant.params["booster_params"]["max_thrust"],
         )
-        shaping_cfg = self.reward_cfg
-        fuel = None
-        if self.f9_real:
-            shaping_cfg = dict(
-                shaping_cfg,
-                dry_mass=25600.0,
-                fuel_full=self.plant.params["propellant_params"]["total_fuel"],
-                max_thrust=self.plant.params["booster_params"]["max_thrust"],
-            )
-            fuel = self.plant.fuel
+        fuel = self.plant.fuel
         shaping, comps = rocket_shaping(
             shaping_cfg,
             p,
@@ -922,11 +806,7 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         ``nonempty`` (optional) states whether the mask selects any replica,
         sparing the reset warmup its host read when the caller already knows.
 
-        Upstream ICs (rocket_landing_env.reset -> begin_reset with
-        randomize_drop/accelerate_drop): xy uniform in +/-20 m, z uniform in
-        [400, 450], euler orn uniform in +/-0.3 rad/axis, vz = -100 m/s, no
-        angular velocity. The upstream random linear/angular velocities are
-        dead code there ("randoimize_drop" typo) and are not reproduced.
+        Full-scale starting state and fuel are sampled per replica.
         """
         if self._domain_randomize:
             self._dr_counter += 1
@@ -944,29 +824,18 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         if self._domain_randomize:
             apply_staged_domain_randomization(self, mask)
         p, q, v, w = self.plant.state()
-        if self.f9_real:
-            u = self.plant.rng.uniform(13, mask)
-            spawn = torch.zeros_like(p)
-            spawn[:, :2] = (u[:, :2] * 2.0 - 1.0) * 100.0
-            spawn[:, 2] = 0.65 + 800.0 + u[:, 2] * 700.0
-            rpy = torch.zeros_like(p)
-            rpy[:, :2] = (u[:, 3:5] * 2.0 - 1.0) * math.radians(3.0)
-            rpy[:, 2] = (u[:, 5] * 2.0 - 1.0) * math.pi
-            rotation = quat_from_euler(rpy)
-            velocity = torch.zeros_like(v)
-            velocity[:, :2] = (u[:, 6:8] * 2.0 - 1.0) * 5.0
-            velocity[:, 2] = -(60.0 + 60.0 * u[:, 8])
-            omega = (u[:, 9:12] * 2.0 - 1.0) * 0.02
-        else:
-            u = self.plant.rng.uniform(6, mask)
-            spawn = torch.zeros_like(p)
-            spawn[:, 0] = (u[:, 0] * 2.0 - 1.0) * self.ic_xy_half
-            spawn[:, 1] = (u[:, 1] * 2.0 - 1.0) * self.ic_xy_half
-            spawn[:, 2] = self.ic_z_min + u[:, 2] * (450.0 - self.ic_z_min)
-            rotation = quat_from_euler((u[:, 3:] * 2.0 - 1.0) * self.ic_euler_half)
-            velocity = torch.zeros_like(v)
-            velocity[:, 2] = -100.0
-            omega = torch.zeros_like(w)
+        u = self.plant.rng.uniform(13, mask)
+        spawn = torch.zeros_like(p)
+        spawn[:, :2] = (u[:, :2] * 2.0 - 1.0) * 100.0
+        spawn[:, 2] = 0.65 + 800.0 + u[:, 2] * 700.0
+        rpy = torch.zeros_like(p)
+        rpy[:, :2] = (u[:, 3:5] * 2.0 - 1.0) * math.radians(3.0)
+        rpy[:, 2] = (u[:, 5] * 2.0 - 1.0) * math.pi
+        rotation = quat_from_euler(rpy)
+        velocity = torch.zeros_like(v)
+        velocity[:, :2] = (u[:, 6:8] * 2.0 - 1.0) * 5.0
+        velocity[:, 2] = -(60.0 + 60.0 * u[:, 8])
+        omega = (u[:, 9:12] * 2.0 - 1.0) * 0.02
         self.plant.set_state(
             torch.where(mask[:, None], spawn, p),
             torch.where(mask[:, None], rotation, q),
@@ -982,7 +851,6 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         self.fatal_collision.masked_fill_(mask, False)
         self.landing_metrics.reset(mask)
         self.touch_flag.masked_fill_(mask, False)
-        self.touch_dwell.masked_fill_(mask, 0)
         self.touch_xy_error.masked_fill_(mask, 0)
         self.touch_speed.masked_fill_(mask, 0)
         self.touch_ang_vel.masked_fill_(mask, 0)
@@ -991,14 +859,12 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
             buf.masked_fill_(mask, 0.0)
         self.action.masked_fill_(mask[:, None], 0)
         self.plant.zero(mask)
-        if self.f9_real:
-            low, high = self.plant.params["propellant_params"]["initial_range"]
-            sampled_fuel = (low + (high - low) * u[:, 12]) / self.plant.params["propellant_params"]["total_fuel"]
-            self.plant.fuel.copy_(torch.where(mask, sampled_fuel, self.plant.fuel))
+        low, high = self.plant.params["propellant_params"]["initial_range"]
+        sampled_fuel = (low + (high - low) * u[:, 12]) / self.plant.params["propellant_params"]["total_fuel"]
+        self.plant.fuel.copy_(torch.where(mask, sampled_fuel, self.plant.fuel))
         # Apply the reset fuel load to the tank links before the first warmup
         # substep; otherwise that substep integrates the fully-fuelled URDF
-        # tank mass and inertia.  Keep the legacy published path bit-for-bit:
-        # it retains its historical one-substep startup transient.
+        # tank mass and inertia.
         if self.plant.realistic:
             self.plant.sync_propellant_mass()
         self.obs_pad.masked_fill_(mask, 0)

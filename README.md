@@ -1,4 +1,4 @@
-> **2026-12-16 validation revision** · [Current protocol and reproduction guide](docs/validation-v2.md). Earlier scores are historical. Landing 512/512 remains unverified on this revision. Re-evaluate transfer, attitude hold and other revised tasks before comparison.
+> **2026-12-16 validation revision** · [Current protocol and reproduction guide](docs/validation-v2.md). Earlier scores are historical. The archived scaled 512/512 score does not apply to full-scale v1. Re-evaluate transfer, attitude hold and other revised tasks before comparison.
 
 <p align="center">
 <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><img src="docs/assets/aerospacerl-cover.webp" alt="AerospaceRL Benchmark" width="100%"></a>
@@ -218,7 +218,7 @@ graph replays (`algorithms/performance.py`):
 | QuadX-Track | 25 | 4 | 40 Hz | visible fraction ≥ 0.85, no crash |
 | Fixedwing-Waypoints | 39 | 4 | 30 Hz | 4/4 waypoints < 10 m |
 | Quadplane-Waypoints | 47 | 8 | 40 Hz | 4/4 waypoints < 15 m |
-| Rocket-Landing | 30 | 7 | 40 Hz | settled for 2 s; full v2 criterion in task specification |
+| Rocket-Landing v1 | 30 | 7 | 40 Hz | 2 s sampled stability within 60 s |
 | Missile-Intercept | 34 | 3 | 60 Hz | miss distance < 15 m |
 
 ### Spacecraft · 4 tasks
@@ -236,8 +236,7 @@ Full dynamics, episode lengths, observation layouts and reward decompositions:
 
 Baseline success rates and their evaluation conditions are in
 [baselines.md](docs/baselines.md). Numbers are per task and per
-controller; they are not a cross-task ranking. The rocket v1 figures are
-instantaneous rates and are not comparable to the v2 settled criterion.
+controller; they are not a cross-task ranking. Only [full-scale v1](docs/landing-validation.md) is active for landing.
 
 ## Repository layout
 

@@ -1,46 +1,46 @@
-# Reusable booster landing validation
+# Rocket landing · full-scale v1
 
-The registry key remains `rocket`. Select the physical task by
-`benchmark_version` and retain `benchmark.task_id` in every comparison.
+The only active `rocket` task is `RocketLanding-FullScale-v1`. Training,
+standalone evaluation, the registry and the diagnostic use realistic aero
+and the same 60 s horizon. The reference configuration uses calm air and
+disables per-episode physical parameter randomization. Initial states and
+fuel loads are sampled. Sensor errors still apply. This is an engineering
+simulation based on public information, without flight-data validation.
 
-| Benchmark identity | Version | Training defaults | Horizon | Speed | Tilt |
-|---|---|---|---|---|---|
-| RocketLanding-Scaled-v2 | v2 | legacy, calm, DR off | 30 s | < 0.02 m/s | < 0.1 rad |
-| RocketLanding-FullScale-v1 | v1 | realistic, calm, DR off | 60 s | < 0.1 m/s | < 5° |
+| Quantity | Definition |
+|---|---|
+| Policy frequency | 40 Hz by default, 60 Hz available |
+| Horizon | 2400 policy steps at 40 Hz or 3600 at 60 Hz |
+| Sampled stability | Pad contact, no failure, speed < 0.1 m/s, spin < 0.02 rad/s and tilt < 5° |
+| Hold | 81 consecutive samples at 40 Hz or 121 at 60 Hz |
+| Primary endpoint | `ever_stable_2s` over a complete first episode |
+| Companion endpoints | `terminal_stable_2s` and `stable_then_failure` |
 
-Both require pad contact and spin below 0.02 rad/s for 81 consecutive
-observations at 40 Hz. A gap resets the streak. `ever_stable_2s` remains
-true after first success. Always report `terminal_stable_2s` and
-`stable_then_failure` alongside it. The latter counts a subsequent
-termination. Collision and boundary event rates can overlap with previous
-stability. First touch and the reward event are separate diagnostics.
-The horizontal position error is measured from the pad origin at the
-first contact control sample. Diagnostic touch distributions condition on
-actual pad touches. For raw metric sums divide touch values by
-`metric_counts.pad_touch_rate`, the number of touches, and leave the mean
-undefined if that count is zero.
+One gap clears the streak. First attainment does not end the episode.
+A subsequent failure remains visible in the companion metrics. Never use
+the first-contact velocity as a proxy for the post-contact stability window.
+Touch speed, tilt, spin and horizontal error are conditional means over
+episodes with pad contact, with null for no contacts. Fuel use is measured
+relative to each replica's own initial load.
 
-## Paired nominal check
+## Verification
 
-Run from the repository root using an unused baseline output directory.
-A pre-existing config in the output directory may change the baseline task.
-
-```bash
-python scripts/baseline_eval.py rocket --seed 7 --num-envs 1024 --domain-randomize off --out results/landing_reference
-python environments/rocket/rocket_pdg_test.py
+```sh
+python scripts/preflight.py rocket
+python -m pytest -q tests/test_landing_validation.py tests/test_rocket_benchmark.py
+ROCKET_INTEGRATION=1 python -m pytest -q tests/test_rocket_integration.py
+python scripts/rocket_benchmark_eval.py --out results/landing_v1_reference
 ```
 
-Compare the baseline against `A_random` in
-`results/rocket/pdg_test_report.json`. Check revision, effective contract,
-initial observations, replica count, first-episode success flags and
-`metric_counts.ever_stable_2s`. The diagnostic script itself contains the
-configuration, so its config hash identifies that script. Scenarios B–E
-are separate scripted checks. Keep the archived 512/512 cohorts labelled
-as historical until their exact source and settings can be recovered.
+Standalone training and policy evaluation share `results/rocket_v1_ppo`.
+For a matched baseline run use `python scripts/baseline_eval.py rocket --domain-randomize config`
+after training. The formal experiment runner supplies isolated output paths.
+The four-cohort evaluator records the source revision, initial scenario hashes,
+raw episode rows and confidence interval. Cohort size does not imply that a
+run qualifies for the five-seed comparison.
 
-The default training entry uses v2. For a separate full-scale study call
-`environments.rocket.train_rocket.main(benchmark_version="v1")` with a
-dedicated output directory. Evaluate its saved config with matched baseline
-settings. Never pool the two scales or silently reuse an older checkpoint.
-Direct simulator construction should always set `domain_randomize`
-explicitly because the low-level default may enable a perturbation preset.
+The retired scaled task, its initial-state fixtures and its controller tuning
+grid are outside this protocol. Archived 512/512 evidence cannot establish
+a full-scale success rate. Use the original revision for historical replay.
+Do not relabel a checkpoint. Loading or resuming requires an explicit v1
+and realistic-aero record in the saved environment settings.

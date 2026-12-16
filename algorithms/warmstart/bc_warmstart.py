@@ -417,35 +417,24 @@ def collect_expert(env, steps=None, *, performance=False):
     completed = getattr(env, 'completed_successes', None)
     succ_prev = completed.clone() if completed is not None else None
     ctrl.reset_idx(torch.ones(N, dtype=torch.bool, device=env.device))
-    checked = False
+    bound = float(getattr(env, 'clip_actions', 1.))
     for t in range(T):
+        if not torch.isfinite(obs['policy']).all():
+            raise FloatingPointError(f"Invalid expert observation at step {t}")
         with torch.no_grad():
             expert = ctrl.actions(obs)
         if expert.shape != (N, A) or expert.device != torch.device(env.device):
             raise ValueError(f'expert action mismatch: shape {tuple(expert.shape)} '
                              f'on {expert.device} vs ({N}, {A}) on {env.device}')
-        if not checked:
-            bound = float(getattr(env, 'clip_actions', 1.))
-            if not bool(torch.isfinite(expert).all()) or float(expert.abs().max()) > bound + 1e-6:
-                raise ValueError('expert action violates finiteness/action range')
-            checked = True
+        if not (torch.isfinite(expert) & (expert.abs() <= bound + 1e-6)).all():
+            raise ValueError(f"Invalid expert action at step {t}")
         obss[t], acts[t] = obs['policy'], expert
-        # Expert rollouts can occasionally drive a replica into a state where
-        # the Genesis rigid solver diverges (NaN accelerations).  The plant's
-        # ``_step_scene`` recovers up to 10 times; if it still raises, or if
-        # the observation silently contains NaN, reset the affected replicas
-        # and continue collecting from a clean spawn state.
-        try:
-            with torch.no_grad() if performance else nullcontext():
-                _, rew, term, trunc, _ = env.step(expert)
-        except Exception:
-            # The solver diverged; force a full reset of every replica to
-            # clear corrupted internal solver state, then continue.
-            env.reset_idx(torch.ones(N, dtype=torch.bool, device=env.device))
-            ctrl.reset_idx(torch.ones(N, dtype=torch.bool, device=env.device))
-            rew = torch.zeros(N, device=env.device)
-            term = torch.zeros(N, dtype=torch.bool, device=env.device)
-            trunc = torch.ones(N, dtype=torch.bool, device=env.device)
+        # Propagate simulator errors. A reset with a synthetic reward would
+        # silently turn a failed simulation into a valid demonstration.
+        with torch.no_grad() if performance else nullcontext():
+            _, rew, term, trunc, _ = env.step(expert)
+        if not torch.isfinite(rew).all():
+            raise FloatingPointError(f"Invalid expert reward at step {t}")
         if completed is not None:
             succ = completed > succ_prev
             succ_prev = completed.clone()
@@ -453,18 +442,8 @@ def collect_expert(env, steps=None, *, performance=False):
             succ = torch.zeros(N, dtype=torch.bool, device=env.device)
         rews[t], dones[t], terms[t], succs[t] = rew, term | trunc, term, succ
         obs = env.get_observations()
-        nan_mask = ~torch.isfinite(obs['policy']).all(-1)
-        if nan_mask.any():
-            env.reset_idx(nan_mask)
-            ctrl.reset_idx(nan_mask)
-            obs = env.get_observations()
-            # The artificial recovery reset is an episode boundary: close the
-            # episode as a truncated (invalid-tail) end for those replicas so
-            # curation never stitches pre- and post-reset states into one
-            # episode or treats the recovery as a success.
-            dones[t] |= nan_mask
-            terms[t] &= ~nan_mask
-            succs[t] &= ~nan_mask
+        if t == T - 1 and not torch.isfinite(obs["policy"]).all():
+            raise FloatingPointError("Invalid final expert observation")
         ctrl.reset_idx(term | trunc)
     return obss, acts, rews, dones, terms, succs
 

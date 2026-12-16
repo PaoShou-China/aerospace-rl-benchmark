@@ -15,6 +15,10 @@ def add_profiles(parser):
 def apply_profile(task, kwargs, profile, ranges=None):
     if bool(ranges) != (profile == "E5"):
         raise ValueError("Supply --ood-ranges only and always for E5")
+    if task == "rocket":
+        if profile == "E0" or kwargs.get("benchmark_version", "v1") != "v1" or kwargs.get("aero", "realistic") != "realistic":
+            raise ValueError("Only full-scale v1 with realistic aero is available")
+        kwargs = dict(kwargs, benchmark_version="v1", aero="realistic")
     if profile == "matched":
         return dict(kwargs)
     if profile not in PROFILES or task not in AIR | SPACE | {"quadx_track"}:
@@ -26,8 +30,6 @@ def apply_profile(task, kwargs, profile, ranges=None):
     if air:
         if result.get("measured_wind") or result.get("variation", "nominal") != "nominal":
             raise ValueError("Do not mix wind sources or physical variations")
-        if task == "rocket" and result.get("benchmark_version") == "v1" and profile == "E0":
-            raise ValueError("Full-scale landing requires the realistic model")
         result.update(aero="legacy" if profile == "E0" else "realistic",
                       steady_wind=None, severity="moderate",
                       dryden=0.3 if profile in ("E3", "E4", "E5") else 0.0)

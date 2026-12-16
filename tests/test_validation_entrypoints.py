@@ -64,6 +64,12 @@ def test_train_save_reload_and_matched_baseline(method, tmp_path, monkeypatch):
     assert cfg["experiment_meta"]["method"] == method
     assert bool(cfg.get("bc_warmstart")) == (method == "bc_ppo")
     assert bool(cfg.get("residual")) == (method == "residual_ppo")
+    if method == "bc_ppo":
+        assert run["expert_transitions"] == 16 * 8
+        assert run["total_transitions"] == (16 + 8) * 8
+        assert run["total_learning_seconds"] > run["train_wall_seconds"]
+    else:
+        assert run["total_transitions"] == run["transitions"] == 8 * 8
     if method == "residual_ppo":
         assert cfg["residual"]["residual_rho"] == pytest.approx([.05]*3)
     for script, args in (("eval", []), ("baseline_eval", ["--domain-randomize", "config"])):
@@ -78,3 +84,50 @@ def test_train_save_reload_and_matched_baseline(method, tmp_path, monkeypatch):
         assert report["env_kwargs"]["domain_randomize"]["mass"] == [.97, 1.03]
         assert report["return_lower_cvar_05"] == min(x["episode_return"] for x in report["episodes"])
         assert 0 <= report["task_metrics"]["command_saturation_fraction"] <= 1
+
+
+def test_parameter_draws_change_hash():
+    from types import SimpleNamespace
+    from algorithms.provenance import initial_hash
+    obs = {"policy": torch.zeros(2, 3)}
+    env = SimpleNamespace(_dr_scales={"mass": torch.tensor([1., 1.05])})
+    before = initial_hash(env, obs)
+    env._dr_scales["mass"][1] = .95
+    assert before != initial_hash(env, obs)
+
+
+def test_zero_success_never_meets_sample_efficiency_threshold():
+    from scripts.aggregate_5seed import _steps_to_threshold
+    assert _steps_to_threshold([1, 2, 3], [0., 0., 0.]) is None
+
+
+@pytest.mark.parametrize("error", ["exception", "observation", "reward", "action"])
+def test_expert_faults_do_not_become_demonstrations(error):
+    from algorithms.warmstart.bc_warmstart import collect_expert
+
+    class Fault:
+        num_envs = num_actions = 1
+        device = "cpu"
+        count = 0
+
+        def conventional_controller(self, env, design=None):
+            return self
+
+        def reset_idx(self, done):
+            pass
+
+        def actions(self, obs):
+            return torch.tensor([[2. if self.count and error == "action" else 0.]])
+
+        def get_observations(self):
+            return {"policy": torch.tensor([[float("nan") if self.count and error == "observation" else 0.]])}
+
+        def step(self, actions):
+            self.count += 1
+            if error == "exception":
+                raise RuntimeError("simulator failed")
+            flag = torch.tensor([False])
+            return {}, torch.tensor([float("nan") if error == "reward" else 0.]), flag, flag, {}
+
+    with pytest.raises({"exception": RuntimeError, "action": ValueError}.get(error, FloatingPointError)):
+        collect_expert(Fault(), 2)

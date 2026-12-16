@@ -69,6 +69,8 @@ def _steps_to_threshold(steps, vals, frac=0.9):
         return None
     window = max(1, len(vals) // 20)
     final = _mean(vals[-window:])
+    if final <= 0:
+        return None
     thr = frac * final
     for s, v in zip(steps, vals):
         if v >= thr:
@@ -140,8 +142,11 @@ def aggregate(*, tasks=None, methods=None):
                     "success_per_seed": per_seed, "success_mean": _mean(per_seed),
                     "success_std": _std(per_seed), "success_min": min(per_seed),
                     "n_seeds": len(per_seed),
-                    "mean_transitions": _mean([c["transitions"] for c in costs]),
-                    "mean_train_wall_seconds": _mean([c["train_wall_seconds"] for c in costs]),
+                    "mean_ppo_transitions": _mean([c["transitions"] for c in costs]),
+                    "mean_expert_transitions": _mean([c.get("expert_transitions", 0) for c in costs]),
+                    "mean_transitions": _mean([c.get("total_transitions", c["transitions"]) for c in costs]),
+                    "mean_ppo_wall_seconds": _mean([c["train_wall_seconds"] for c in costs]),
+                    "mean_train_wall_seconds": _mean([c.get("total_learning_seconds", c["train_wall_seconds"]) for c in costs]),
                     "steps_to_90pct_final": _mean(sample_eff) if len(sample_eff) == len(TRAIN_SEEDS) else None,
                 }
         for variant in config["variants"]:
@@ -181,8 +186,8 @@ def _write_report(summary, destination):
         "Protocol: 5 training seeds (11/22/33/44/55), 5 held-out eval seeds",
         "(1011/1022/1033/1044/1055), fixed budget per task, no checkpoint",
         "selection. Each seed's success rate is the mean over the 5 eval seeds;",
-        "mean +/- std is across training seeds. Baselines share the task's",
-        "env configuration and read only the policy observation group.",
+        "RL variability is across training seeds. Baseline variability is across evaluation seeds.",
+        "Transitions and training time include online expert collection and BC fitting when used.",
         "",
     ]
     for task, tsum in summary["tasks"].items():

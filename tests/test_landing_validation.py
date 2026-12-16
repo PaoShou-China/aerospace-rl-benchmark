@@ -25,7 +25,9 @@ class Batch:
         )}
 
     def get_observations(self):
-        return {"policy": torch.zeros(2, 30)}
+        x = torch.zeros(2, 30)
+        x[:, 25] = torch.tensor([.05, .07])
+        return {"policy": x}
 
     def step(self, actions):
         second = self.completed_episodes[0].item() == 1
@@ -64,6 +66,7 @@ class LandingValidation(unittest.TestCase):
         self.assertEqual(report["episodes_completed_total"], 3)
         self.assertEqual(report["success_rate"], 0.5)
         self.assertEqual(report["fatal_collision_rate"], 0.5)
+        self.assertAlmostEqual(report["fuel_used_kg"], .03)
         self.assertAlmostEqual(report["fuel_remaining_frac"]["mean"], 0.03)
         self.assertEqual(report["guidance"]["ignition_toggles_total"], 3)
 
@@ -72,3 +75,40 @@ class LandingValidation(unittest.TestCase):
         env.max_steps = 1
         with self.assertRaisesRegex(RuntimeError, "Incomplete landing"):
             collect(env, Controller(), "test", None)
+
+
+def test_full_scale_only():
+    import inspect
+    import pytest
+    from algorithms.provenance import require_landing_config
+    from environments.rocket import RocketLandingEnv
+    from environments.common.consistency import verify_f9_real_assets
+    from environments.rocket import train_rocket
+    from scripts.validation_profiles import apply_profile
+    verify_f9_real_assets()
+    sig = inspect.signature(RocketLandingEnv)
+    assert sig.parameters["benchmark_version"].default == "v1"
+    assert sig.parameters["aero"].default == "realistic"
+    assert train_rocket.BENCHMARK_VERSION == "v1"
+    good = dict(benchmark_version="v1", aero="realistic")
+    require_landing_config({"env_kwargs": good})
+    for bad in (dict(benchmark_version="v2"), dict(aero="legacy")):
+        with pytest.raises(ValueError):
+            RocketLandingEnv(**bad)
+        with pytest.raises(ValueError):
+            train_rocket.main(env_kwargs=bad)
+        with pytest.raises(ValueError):
+            require_landing_config({"env_kwargs": {**good, **bad}})
+    with pytest.raises(ValueError):
+        require_landing_config({})
+    with pytest.raises(ValueError):
+        apply_profile("rocket", {}, "E0")
+
+
+def test_contact_means_are_conditional():
+    from scripts.first_episode import task_means
+    counts = {"pad_touch_rate": 1, "touch_speed": 4., "touch_xy_error_m": 8.}
+    report = {"episodes_finished": 4, "metric_counts": counts}
+    assert task_means(report) == {"pad_touch_rate": .25, "touch_speed": 4., "touch_xy_error_m": 8.}
+    counts.update(pad_touch_rate=0, touch_speed=0, touch_xy_error_m=0)
+    assert task_means(report)["touch_speed"] is None

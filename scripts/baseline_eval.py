@@ -25,7 +25,7 @@ sys.path.insert(0, str(_ROOT))  # exposes environments.* and algorithms.*
 import torch  # noqa: E402
 from algorithms.provenance import initial_hash, metadata, revision, write_json
 from scripts.validation_profiles import add_profiles, apply_profile
-from scripts.first_episode import FirstEpisodes  # noqa: E402
+from scripts.first_episode import FirstEpisodes, task_means  # noqa: E402
 
 from environments.multirotor import QuadXWaypointsEnv, QuadXTrackEnv  # noqa: E402
 from environments.fixedwing import FixedwingWaypointsEnv  # noqa: E402
@@ -99,13 +99,16 @@ def main():
             f"known: {sorted(BASELINE_VARIANTS.get(args.vehicle, {}))}"
         )
 
-    out = args.out or Path(__file__).resolve().parent.parent / "results" / args.vehicle
+    out = args.out or _ROOT / "results" / ("rocket_v1_ppo" if args.vehicle == "rocket" else args.vehicle)
     out.mkdir(parents=True, exist_ok=True)
 
     torch.manual_seed(args.seed)
     # match eval.py's env construction when a training config is available
     cfg_path = out / "config.json"
     cfg = json.loads(cfg_path.read_text()) if cfg_path.exists() else {}
+    if args.vehicle == "rocket" and cfg_path.exists():
+        from algorithms.provenance import require_landing_config
+        require_landing_config(cfg)
     if cfg.get("task_id", args.vehicle) != args.vehicle:
         parser.error("configuration belongs to a different task")
     env_kwargs = dict(cfg.get("env_kwargs") or {})
@@ -171,8 +174,7 @@ def main():
     report.update(cohort.report())
     report["benchmark"] = env.cfg.get("benchmark")
     # per-first-episode mean task metrics (touch quality etc.), from the cohort
-    n = max(report["episodes_finished"], 1)
-    report["task_metrics"] = {k: v / n for k, v in report["metric_counts"].items()}
+    report["task_metrics"] = task_means(report)
     # global counters (quadx/fixedwing) cover every episode in the window
     m = max(report["episodes_completed_total"], 1)
     report["all_episode_metrics"] = {k: v / m for k, v in report["global_metric_counts"].items()}

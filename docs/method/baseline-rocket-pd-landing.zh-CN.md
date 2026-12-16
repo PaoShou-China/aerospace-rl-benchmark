@@ -1,3 +1,5 @@
+> 历史控制器说明。全尺寸 v1 的判据、验证范围和复现实验见[当前协议](../landing-validation.md)。
+
 # Rocket-Landing 基线：常规 PD 着陆（`RocketPDLandingBaseline`）
 
 **简体中文** · [English](baseline-rocket-pd-landing.md)

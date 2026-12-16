@@ -1,7 +1,5 @@
-"""Reusable booster landing. Default training and nominal evaluation use
-RocketLanding-Scaled-v2, calm legacy dynamics, 40 Hz, 30 s and no randomization.
-Select the independent full-scale study via main(benchmark_version="v1").
-Both measure ever_stable_2s. See docs/landing-validation.md.
+"""Full-scale v1 landing, realistic atmosphere, calm wind, 40 Hz, 60 seconds.
+The primary metric is ever_stable_2s. See docs/landing-validation.md.
 """
 
 import sys
@@ -52,7 +50,7 @@ RESUME = False  # upstream-aligned task rewrite (2026-10-20): old
 # so training restarts from scratch
 CLEAN = True  # wipe OUT_DIR before this fresh run
 ALGORITHM = "ppo"
-BENCHMARK_VERSION = "v2"
+BENCHMARK_VERSION = "v1"
 # reward (2026-10-22): the redesigned shaping (impact-speed potential, off-axis
 # cost, first-touch bonus, success +100) is now the env's ONLY implementation --
 # the verbatim-upstream arm was deleted from rocket/env.py after the
@@ -111,7 +109,7 @@ INIT_STD = _JsonStd([0.05, 0.05, 0.05, 0.2, 0.2, 0.05, 0.05])
 # conventional controller (driven directly by the BC collector) before PPO. None = off.
 # steps=None collects one full episode horizon instead of the shared 512-step
 # default: at 40 Hz that default only reaches 12.8 s, while the v1 (Falcon 9,
-# 60 s) / v2 (30 s) episodes need 2400 / 1200 steps to include the final
+# 60 s) episodes need 2400 steps to include the final
 # descent, landing burn and touchdown the warm start is supposed to teach.
 BC_WARMSTART = dict(steps=None, epochs=100, batch_size=8192, lr=1e-3, fit_critic=True)
 
@@ -127,13 +125,15 @@ def main(**overrides):
     100 steps/env x 1024 envs x 5 epochs gives 512k gradient samples/update."""
     supplied = dict(overrides.pop("env_kwargs", None) or {})
     version = overrides.pop("benchmark_version", supplied.get("benchmark_version", BENCHMARK_VERSION))
-    if version not in ("v1", "v2") or version != supplied.get("benchmark_version", version):
+    if version != "v1" or version != supplied.get("benchmark_version", version):
         raise ValueError("invalid or conflicting landing benchmark_version")
     env_kwargs = dict(
         benchmark_version=version, variation="nominal", agent_hz=40,
         steady_wind=None, dryden=0.0, severity="moderate", domain_randomize=False,
-        aero="realistic" if version == "v1" else "legacy",
+        aero="realistic",
     )
+    if supplied.get("aero", "realistic") != "realistic":
+        raise ValueError("Rocket v1 requires realistic aero")
     env_kwargs.update(supplied)
     kwargs = dict(
         num_envs=NUM_ENVS,
@@ -142,7 +142,7 @@ def main(**overrides):
         backend=BACKEND,
         resume=RESUME,
         clean=CLEAN,
-        out_dir="results/rocket_v1_ppo" if version == "v1" else "results/rocket_ppo",
+        out_dir=str(_ROOT / "results" / "rocket_v1_ppo"),
         algo=ALGORITHM,
         init_std=INIT_STD,
         num_steps_per_env=100,

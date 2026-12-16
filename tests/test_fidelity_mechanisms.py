@@ -340,19 +340,21 @@ def test_rocket_contact_solver_rests_on_pad():
     env = RocketLandingEnv(num_envs=1, backend="cpu", seed=7, aero="realistic")
     try:
         p = torch.zeros(1, 3)
-        p[0, 2] = 2.60  # base centre; the 4.77 m body bottom sits just above the pad
+        rest_z = env.plant.params["contact_params"]["rest_base_z"]
+        p[0, 2] = rest_z + 0.01
         q = torch.tensor([[1.0, 0.0, 0.0, 0.0]])
         zero = torch.zeros(1, 3)
         env.plant.set_state(p, q, zero, zero)
         act = torch.zeros(1, 7)
-        for _ in range(80):
+        act[:, 3:5] = -1
+        for _ in range(2 * env.landing_metrics.required_samples):
             env.step(act)
         p_end, _, v_end, _ = env.plant.state()
         assert bool(env.plant.pad_contact[0])
         assert not bool(env.plant.ground_contact[0])
         assert abs(float(v_end[0, 2])) < 0.01
-        assert 2.55 < float(p_end[0, 2]) < 2.61
-        assert int(env.touch_dwell[0]) >= env._touch_dwell_steps
+        assert abs(float(p_end[0, 2]) - rest_z) < 0.03
+        assert int(env.landing_metrics.streak[0]) >= env.landing_metrics.required_samples
         assert bool(env.complete[0])
     finally:
         env.close()
