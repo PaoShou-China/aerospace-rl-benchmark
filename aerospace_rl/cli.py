@@ -91,6 +91,9 @@ def main(argv: list[str] | None = None) -> None:
 
     sub.add_parser("check", help="Run deterministic environment regression probe (forwards args to scripts/check_environments.py).")
     sub.add_parser("aggregate", help="Aggregate multi-seed IQM + 95%% CI reports (forwards args to scripts/aggregate_report.py).")
+    sub.add_parser("verify", help="Run standalone physics invariant verification (forwards args to scripts/verify_physics.py).")
+    sub.add_parser("export", help="Export trained policy to TorchScript/ONNX + CPU latency audit (forwards args to scripts/export_policy.py).")
+    sub.add_parser("export-data", help="Export classical GNC expert dataset (.npz) for Offline RL / IL (forwards args to scripts/export_expert_dataset.py).")
 
     args, rest = parser.parse_known_args(argv)
     if args.command == "list":
@@ -105,6 +108,12 @@ def main(argv: list[str] | None = None) -> None:
         _run_script("check_environments.py", rest)
     elif args.command == "aggregate":
         _run_script("aggregate_report.py", rest)
+    elif args.command == "verify":
+        _run_script("verify_physics.py", rest)
+    elif args.command == "export":
+        _run_script("export_policy.py", rest)
+    elif args.command == "export-data":
+        _run_script("export_expert_dataset.py", rest)
 
 
 if __name__ == "__main__":

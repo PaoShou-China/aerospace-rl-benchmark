@@ -25,7 +25,7 @@ jobs:
 
       - name: Lint core framework modules with ruff
         run: |
-          ruff check aerospace_rl configs algorithms/common scripts/eval_common.py scripts/aggregate_report.py scripts/check_environments.py scripts/reproduce_paper.py
+          ruff check aerospace_rl configs algorithms/common scripts/eval_common.py scripts/aggregate_report.py scripts/check_environments.py scripts/reproduce_paper.py scripts/export_expert_dataset.py scripts/export_policy.py
 
       - name: Syntax check all Python modules & CLI smoke test
         run: |

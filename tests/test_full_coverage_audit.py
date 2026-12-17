@@ -184,3 +184,38 @@ def test_missile_terminal_obs_masks_unlocked_seeker():
         assert float(term_obs[0, 23:34].abs().max().item()) == 0.0
     finally:
         env.close()
+
+
+def test_export_expert_dataset_and_onboard_torchscript_export(tmp_path):
+    from algorithms.flash_sac import FlashSACRunner
+    from algorithms.train_utils import RslVecEnv
+    from scripts.export_expert_dataset import export_expert_dataset
+    from scripts.export_policy import export_policy
+
+    # 1. Expert dataset export (.npz + .meta.json)
+    ds_path = tmp_path / "docking_gnc.npz"
+    meta = export_expert_dataset(
+        "docking", ds_path, num_episodes=4, num_envs=4, backend="cpu", seed=7
+    )
+    assert ds_path.exists() and ds_path.with_suffix(".meta.json").exists()
+    assert meta["episodes_collected"] >= 4 and meta["success_rate"] == 1.0
+    arrs = np.load(ds_path)
+    assert arrs["obs"].shape[1] == 6 and arrs["actions"].shape[1] == 3
+    assert arrs["obs"].shape == arrs["next_obs"].shape
+
+    # 2. Onboard TorchScript export + parity + 1-thread CPU latency audit
+    run_dir = tmp_path / "sac_run"
+    run_dir.mkdir()
+    env = SpaceDockingEnv(num_envs=4, backend="cpu", seed=7, domain_randomize=False)
+    cfg = {
+        "algo": "flash_sac",
+        "num_steps_per_env": 4,
+        "algorithm": {"gamma": 0.99, "batch_size": 8, "utd": 1, "buffer_size": 128, "hidden_dim": 32},
+    }
+    (run_dir / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    runner = FlashSACRunner(RslVecEnv(env), cfg, log_dir=str(run_dir), device="cpu")
+    runner.save(str(run_dir / "checkpoint.pt"))
+    rep = export_policy("docking", run_dir, fmt="torchscript", bench_steps=20)
+    assert Path(rep["exported_path"]).exists()
+    assert rep["max_abs_diff_vs_wrapper"] < 1e-5
+    assert rep["cpu_1thread_mean_ms"] > 0.0

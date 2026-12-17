@@ -51,10 +51,16 @@ aerospacerl list                                 # list all 10 tasks & budgets
 aerospacerl train quadx                          # train a task
 aerospacerl eval quadx                           # evaluate a checkpoint
 aerospacerl baseline quadx                       # evaluate classical GNC baseline
-python scripts/reproduce_paper.py --dry-run      # inspect full paper pipeline
+aerospacerl export-data docking --out datasets/docking_gnc.npz  # export Offline RL / IL expert dataset
+aerospacerl export docking --run-dir <run_dir> --format torchscript  # onboard deployment + CPU latency audit
+aerospacerl verify --backend cpu                 # run standalone physics invariant verification
+make test                                        # run full unit, dynamics, DR, and regression suites
+python scripts/reproduce_paper.py --dry-run      # inspect full benchmark pipeline
 python scripts/visualize.py quadx                # render HD PBR 3D mission replay (MP4)
 python scripts/plot_diagnostics.py quadx --pdf   # export 3D trajectory + GNC plots & HTML
 ```
+
+Interactive walkthrough: open [notebooks/quickstart.ipynb](notebooks/quickstart.ipynb).
 
 Programmatic GPU-native Python API:
 
