@@ -16,7 +16,7 @@ propellant_params:
   total_fuel: 410900.0
   initial_mass: 8500.0
   initial_range: [6000.0, 10000.0]
-  lox_fraction: 0.6996098829648895  # 287400 / 410900
+  lox_fraction: 0.6996098829648895  # pinned literal (exact 287400 / 410900 = 0.69944025; kept for f9_tank_properties parity)
   lox_base_z: 16.0
   rp1_base_z: 1.6
   tank_area: 9.9
@@ -46,6 +46,6 @@ body_params:
 
 contact_params:
   pad_radius: 26.0
-  rest_base_z: 0.65
-  angular_damping: 50000000.0  # effective leg/foot energy dissipation prior
-  lateral_damping: 200000.0
+  rest_base_z: 0.85  # pad top 0.15 m + 0.20 m (leg joint z=-0.2) + 0.50 m (foot sphere r=0.5)
+  angular_damping: 50000000.0  # effective leg/foot energy dissipation prior (unused when contact_solver=True)
+  lateral_damping: 200000.0  # unused when contact_solver=True (Genesis rigid constraint solver resolves pad support/friction)

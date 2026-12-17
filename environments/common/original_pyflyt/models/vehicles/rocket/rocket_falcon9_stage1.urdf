@@ -12,8 +12,9 @@
   <!-- ============= base_link (root) ============= -->
   <!-- NOTE: collision REMOVED — only leg spheres are contact shapes.
        This avoids tilted-edge contact on a large cylinder → Genesis NaN / bounce.
-       The 4 leg spheres (r=0.4 m each at ~7.83 m radial, -2.7 m below body origin)
-       serve as footpads, exactly like aerospace-rl-benchmark v2. -->
+       The 4 leg spheres (r=0.5 m each at 9.0 m radial, joint z=-0.2 m in base_link,
+       bottom at z=-0.7 m -> resting base_link z=0.85 m on the 0.15 m pad top)
+       serve as footpads. -->
   <link name="base_link">
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
@@ -45,7 +46,7 @@
   </joint>
 
   <!-- ============= main stage body — visual only, NO collision ============= -->
-  <!-- Cylinder 3.66m diam x 35m height, centroid at z=17.7 m -->
+  <!-- Cylinder 3.66m diam x 35m height, centroid at z=17.7 m local (17.9 m in base_link) -->
   <link name="main_body">
     <visual>
       <origin rpy="0 0 0" xyz="0 0 17.7"/>
@@ -82,17 +83,19 @@
   </joint>
 
   <!-- ============= LOX tank (variable mass via set_links_mass) ============= -->
-  <!-- LOX_BASE_Z=16.0 m, tank area=9.9 m^2, full mass 287400 kg,
-       full height=23.8 m, centroid full at z=27.9 m -->
+  <!-- LOX_BASE_Z=16.0 m (lox_joint), tank area=9.9 m^2 (r=sqrt(9.9/pi)=1.775181 m),
+       full mass=287400 kg, full height=23.8 m, centroid full at local z=11.9 m
+       (27.9 m in base_link). Solid-cylinder inertia:
+       Ixx=Iyy=m*(3*r^2+h^2)/12=13792656.60, Izz=0.5*m*r^2=452837.19 kg m^2 -->
   <link name="fueltank_lox">
     <visual>
-      <origin rpy="0 0 0" xyz="0 0 27.9"/>
+      <origin rpy="0 0 0" xyz="0 0 11.9"/>
       <geometry><cylinder radius="1.78" length="23.8"/></geometry>
     </visual>
     <inertial>
-      <origin rpy="0 0 0" xyz="0 0 27.9"/>
+      <origin rpy="0 0 0" xyz="0 0 11.9"/>
       <mass value="287400.0"/>
-      <inertia ixx="3.2e8" ixy="0" ixz="0" iyy="3.2e8" iyz="0" izz="9.0e7"/>
+      <inertia ixx="13792656.5967" ixy="0" ixz="0" iyy="13792656.5967" iyz="0" izz="452837.1934"/>
     </inertial>
   </link>
   <joint name="lox_joint" type="fixed">
@@ -102,17 +105,19 @@
   </joint>
 
   <!-- ============= RP-1 tank (variable mass) ============= -->
-  <!-- RP1_BASE_Z=1.6 m, tank area=9.9 m^2, full mass 123500 kg,
-       full height=15.0 m, centroid full at z=9.1 m -->
+  <!-- RP1_BASE_Z=1.6 m (rp1_joint), tank area=9.9 m^2 (r=sqrt(9.9/pi)=1.775181 m),
+       full mass=123500 kg, full height=15.0 m, centroid full at local z=7.5 m
+       (9.1 m in base_link). Solid-cylinder inertia:
+       Ixx=Iyy=m*(3*r^2+h^2)/12=2412920.40, Izz=0.5*m*r^2=194590.79 kg m^2 -->
   <link name="fueltank_rp1">
     <visual>
-      <origin rpy="0 0 0" xyz="0 0 9.1"/>
+      <origin rpy="0 0 0" xyz="0 0 7.5"/>
       <geometry><cylinder radius="1.78" length="15.0"/></geometry>
     </visual>
     <inertial>
-      <origin rpy="0 0 0" xyz="0 0 9.1"/>
+      <origin rpy="0 0 0" xyz="0 0 7.5"/>
       <mass value="123500.0"/>
-      <inertia ixx="6.5e7" ixy="0" ixz="0" iyy="6.5e7" iyz="0" izz="1.8e7"/>
+      <inertia ixx="2412920.3956" ixy="0" ixz="0" iyy="2412920.3956" iyz="0" izz="194590.7912"/>
     </inertial>
   </link>
   <joint name="rp1_joint" type="fixed">
@@ -209,7 +214,7 @@
     <child link="leg_4"/>
   </joint>
 
-  <!-- ============= Grid fins (4, at z=45 m, 45 deg spacing) ============= -->
+  <!-- ============= Grid fins (4, at z=45 m, 90 deg spacing) ============= -->
   <link name="fin_pos_x">
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>

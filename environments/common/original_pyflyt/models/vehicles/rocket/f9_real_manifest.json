@@ -2,8 +2,8 @@
   "benchmark": "rocket-landing-v1-real-scale-f9",
   "source": "Public-data engineering model; not SpaceX flight-data validated",
   "files": {
-    "rocket_falcon9_stage1.urdf": "2e8c363fadfe68fed6ce731385d0afb8b6a57bb5196bdaa2d8ab420e028a7756",
-    "f9_real.yaml": "53d54b901a928c34459ab961b06c455d85b18b326637b4f1ade5ea78626a5626",
+    "rocket_falcon9_stage1.urdf": "486615bcdb24807ec65e916dc5c29801f88899991557127991f613751f8fb577",
+    "f9_real.yaml": "151470d273f89926cae477480d3c77c9051cd7a665d4dfe778f66ca2b106285a",
     "../../f9_landing_pad.urdf": "a1ba4a738ba8cac5b72d250b74fcfeeb00f1d41ab4d963093aa38808548014b0"
   }
 }
