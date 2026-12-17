@@ -139,29 +139,16 @@ def main():
             residual_squash=squash,
             task=args.vehicle,
         )
-    import tempfile
-    _tb_dir = tempfile.TemporaryDirectory(prefix="eval_tb_")
-    if cfg.get("algo") == "flash_sac":
-        from algorithms.flash_sac import FlashSACRunner
+    from algorithms.common.policy_io import load_policy
 
-        runner = FlashSACRunner(RslVecEnv(env), cfg, log_dir=_tb_dir.name, device=str(env.device))
-        runner.load(str(ckpt), map_location=str(env.device))
-        actor = runner.actor.eval()
-        policy = runner.get_inference_policy(device=str(env.device))
-    else:
-        runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir=_tb_dir.name, device=str(env.device))
-        runner.load(str(ckpt))
-        actor = runner.alg.actor.eval()
-        policy = actor
-    performance_paths = []
-    if args.performance:
-        from algorithms.inference import InferencePolicy
-        from algorithms.performance import enable_environment
-
-        policy = InferencePolicy(actor)
-        performance_paths.append(policy.backend + "_inference")
-        if torch.device(env.device).type == "cuda" and type(env) in ENVS.values():
-            performance_paths += enable_environment(env, compile_step=False, compile_aerodynamics=False)
+    policy, performance_paths, _ = load_policy(
+        args.vehicle,
+        out,
+        env,
+        checkpoint=ckpt,
+        device=str(env.device),
+        performance=bool(args.performance),
+    )
 
     setup_seconds = time.perf_counter() - _setup_t0
     eval_res = run_deterministic_eval(env, policy, max_steps=args.max_steps)

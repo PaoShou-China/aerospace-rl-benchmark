@@ -15,6 +15,7 @@ from typing import Callable
 
 import torch
 
+from algorithms.common.logging_utils import collect_repro_metadata
 from environments import ENV_REGISTRY
 from scripts.first_episode import FirstEpisodes
 
@@ -69,6 +70,7 @@ def run_deterministic_eval(
             "actuator_saturation_frac": round(float(sat_sum.item()) / max(steps, 1), 5),
             "action_smoothness": round(float(smooth_sum.item()) / max(steps - 1, 1), 5),
             "task_metrics": task_metrics,
+            "repro": collect_repro_metadata(),
         }
     )
     return out

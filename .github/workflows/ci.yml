@@ -1,0 +1,40 @@
+name: CPU Contract & Unit Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  cpu-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lightweight CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install numpy scipy tensordict pytest
+
+      - name: Syntax check all Python modules
+        run: |
+          python -c "
+          import py_compile
+          from pathlib import Path
+          files = list(Path('environments').rglob('*.py')) + list(Path('algorithms').rglob('*.py')) + list(Path('scripts').rglob('*.py'))
+          for f in files:
+              py_compile.compile(str(f), doraise=True)
+          print(f'Compiled {len(files)} Python files cleanly.')
+          "
+
+      - name: Run CPU unit, dynamics, and spacecraft contract checks
+        run: |
+          python -m pytest -q tests/test_unit_core.py tests/test_dynamics_cross_validation.py tests/test_domain_randomization_broadcast.py
+          python -m scripts.check_environments /tmp/env_check_ref --tasks satellite transfer docking rendezvous --num-envs 8 --steps 10 --backend cpu
+          python -m scripts.check_environments /tmp/env_check_rep --reference /tmp/env_check_ref --tasks satellite transfer docking rendezvous --num-envs 8 --steps 10 --backend cpu

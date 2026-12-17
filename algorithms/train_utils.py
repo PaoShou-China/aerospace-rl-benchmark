@@ -1197,9 +1197,12 @@ def run_training(
     # bloat the file for no downstream benefit; summarize.py only needs the
     # totals. The returned report keeps the full lists for evolve_reward.py's
     # tail-quarter success-rate calculation.
+    from algorithms.common.logging_utils import collect_repro_metadata
+
     run_json = dict(report)
     run_json["completed_episodes"] = int(sum(report["completed_episodes"]))
     run_json["completed_successes"] = int(sum(report["completed_successes"]))
+    run_json["repro"] = collect_repro_metadata(root)
     (out / "run.json").write_text(json.dumps(run_json, indent=2))
     cfg["env_kwargs"] = dict(env_kwargs) if env_kwargs else {}
     cfg["env_kwargs"].update(getattr(env, "benchmark_env_kwargs", {}))
