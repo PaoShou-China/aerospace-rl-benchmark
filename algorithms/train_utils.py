@@ -511,10 +511,48 @@ def run_training(
     (out / "config.json").write_text(json.dumps(cfg, indent=2))
     _init_seconds = time.perf_counter() - _t0
     if bc_warmstart:
-        if algo != "ppo":
-            raise ValueError("bc_warmstart is PPO-only")
+        if algo not in ("ppo", "flash_sac"):
+            raise ValueError(f"bc_warmstart is supported for ppo and flash_sac, got {algo!r}")
         if resumed:
             print("bc_warmstart skipped: a checkpoint was resumed", flush=True)
+        elif algo == "flash_sac":
+            from algorithms.warmstart.bc_warmstart import BC_DEFAULTS, collect_expert, save_bc_recipe
+
+            bc_cfg = {**BC_DEFAULTS, **bc_warmstart}
+            if bc_cfg.get("checkpoint"):
+                runner.load(str(bc_cfg["checkpoint"]))
+                bc_report = {
+                    "initialization": "bc_checkpoint_loaded",
+                    "checkpoint": str(bc_cfg["checkpoint"]),
+                }
+                print(f"[bc][flash_sac] loaded initialization from {bc_cfg['checkpoint']}", flush=True)
+            else:
+                steps_n = bc_cfg.get("steps") or int(getattr(env, "max_steps", 512))
+                out_c = collect_expert(env, steps=steps_n)
+                obs_seq, acts_seq, rews_seq, dones_seq = out_c[:4]
+                term_seq = out_c[4] if len(out_c) > 4 else dones_seq
+                bc_report = runner.bc_pretrain(
+                    obs_seq[:-1],
+                    acts_seq[:-1],
+                    rews_seq[:-1],
+                    obs_seq[1:],
+                    term_seq[:-1],
+                    epochs=int(bc_cfg.get("epochs", 50)),
+                    batch_size=int(bc_cfg.get("batch_size", 2048)),
+                    lr=float(bc_cfg.get("lr", 1e-3)),
+                    critic_warmup_steps=int(bc_cfg.get("critic_warmup_steps", 100)),
+                )
+                print(f"[bc][flash_sac] pretrain complete: {bc_report}", flush=True)
+            bc_warmstart = {**bc_cfg, **bc_report}
+            if bc_cfg.get("save_checkpoint"):
+                runner.save(str(bc_cfg["save_checkpoint"]))
+                save_bc_recipe(bc_cfg["save_checkpoint"], task, bc_cfg)
+            env.reset()
+            env.completed_episodes.zero_()
+            env.completed_successes.zero_()
+            env.completed_returns.zero_()
+            for v in (getattr(env, "completed_metrics", None) or {}).values():
+                v.zero_()
         else:
             from algorithms.warmstart.bc_warmstart import (
                 BC_DEFAULTS,

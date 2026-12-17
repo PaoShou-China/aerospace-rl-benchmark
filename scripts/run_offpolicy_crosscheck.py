@@ -57,7 +57,12 @@ def main() -> None:
     parser.add_argument("--eval-seeds", nargs="*", type=int, default=FORMAL_EVAL_SEEDS)
     parser.add_argument("--num-envs", type=int, default=256)
     parser.add_argument("--eval-envs", type=int, default=128)
-    parser.add_argument("--updates", type=int, default=250)
+    parser.add_argument(
+        "--updates",
+        type=int,
+        default=None,
+        help="Override per-task calibrated FlashSAC updates (defaults to configs/tasks.py).",
+    )
     parser.add_argument("--num-steps-per-env", type=int, default=32)
     parser.add_argument("--backend", choices=("gpu", "cpu"), default="gpu")
     parser.add_argument(
@@ -95,12 +100,20 @@ def main() -> None:
                     per_seed.append(json.loads(eval_p.read_text(encoding="utf-8")))
                     continue
 
+                from configs.tasks import get_task_spec
+
+                spec = get_task_spec(task)
+                task_updates = (
+                    int(args.updates)
+                    if args.updates is not None
+                    else max(1, int(spec.flashsac_transitions // (args.num_envs * args.num_steps_per_env)))
+                )
                 t0 = time.perf_counter()
                 run_training(
                     task,
                     env_cls,
                     num_envs=args.num_envs,
-                    updates=args.updates,
+                    updates=task_updates,
                     seed=seed,
                     backend=args.backend,
                     out_dir=run_dir,

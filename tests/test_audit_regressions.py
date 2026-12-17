@@ -75,3 +75,37 @@ def test_bc_ppo_stable_runner_template_enables_stabilizers():
     tpl = _runner_template("satellite", "bc_ppo_stable", 11, "/tmp/out", "{'checkpoint': 'x.pt'}")
     for key in ("freeze_obs_norm", "kl_anchor_coef", "bc_anchor", "actor_freeze_updates"):
         assert key in tpl
+
+
+def test_run_experiment_supports_tier_and_flashsac_methods():
+    for m in ("flashsac_scratch", "bc_flashsac", "residual_flashsac"):
+        tpl = _runner_template("docking", m, 11, "/tmp/out", "None", tier="T1")
+        assert "overrides['algo'] = 'flash_sac'" in tpl
+        assert "tier_env_kwargs('docking', 'T1_realistic_dr'" in tpl
+        if m == "residual_flashsac":
+            assert "ResidualVecEnv" in tpl
+            assert "residual_squash='identity'" in tpl
+
+
+def test_flashsac_bc_pretrain_huber_and_optimizer_checkpoint(tmp_path):
+    from algorithms.flash_sac import FlashSACRunner
+    from algorithms.train_utils import RslVecEnv
+
+    env = SpaceDockingEnv(num_envs=4, backend="cpu", seed=7, domain_randomize=False)
+    cfg = {
+        "num_steps_per_env": 4,
+        "algorithm": {"gamma": 0.99, "batch_size": 8, "utd": 1, "buffer_size": 256, "hidden_dim": 32},
+    }
+    runner = FlashSACRunner(RslVecEnv(env), cfg, log_dir=str(tmp_path), device="cpu")
+    obs = torch.randn(32, 6)
+    acts = torch.tanh(torch.randn(32, 3))
+    rews = torch.zeros(32)
+    next_obs = torch.randn(32, 6)
+    terms = torch.zeros(32)
+    rep = runner.bc_pretrain(obs, acts, rews, next_obs, terms, epochs=3, batch_size=16, critic_warmup_steps=2)
+    assert rep["buffer_seeded"] == 32
+    runner.learn(num_learning_iterations=1)
+    ckpt = tmp_path / "flashsac.pt"
+    saved = runner.save(str(ckpt))
+    assert "actor_opt" in saved and "critic_opt" in saved and "alpha_opt" in saved
+    runner.load(str(ckpt), load_optimizer=True)

@@ -39,7 +39,23 @@ TASKS = [
 ]
 TRAIN_SEEDS = [11, 22, 33, 44, 55]
 EVAL_SEEDS = [1011, 1022, 1033, 1044, 1055]
-METHODS = ["ppo_scratch", "bc_ppo", "bc_ppo_stable", "residual_ppo"]
+METHODS = [
+    "ppo_scratch",
+    "flashsac_scratch",
+    "bc_ppo",
+    "bc_ppo_stable",
+    "bc_flashsac",
+    "residual_ppo",
+    "residual_flashsac",
+]
+TIER_ALIASES = {
+    "T0": "T0_nominal",
+    "T1": "T1_realistic_dr",
+    "T2": "T2_ood_mismatch",
+    "T0_nominal": "T0_nominal",
+    "T1_realistic_dr": "T1_realistic_dr",
+    "T2_ood_mismatch": "T2_ood_mismatch",
+}
 
 BC_RECIPE = dict(steps=512, epochs=100, batch_size=8192, lr=1e-3, fit_critic=True)
 # Tasks whose expert episode outlasts the shared 512-step BC horizon. Their
@@ -112,7 +128,7 @@ def _train_one(job, attempts=3):
     失败自动重试：Genesis 偶发的中途崩溃（NaN/求解器异常）重跑通常可恢复。
     attempts=3 + 30s 延迟，覆盖间歇性的 26s 段错误（连续两次同点崩溃的概率低）。
     """
-    task, method, seed = job
+    task, method, seed, tier = job if len(job) == 4 else (*job, None)
     out = OUT_ROOT / task / method / f"seed_{seed}"
 
     # 已完成则跳过
@@ -122,7 +138,8 @@ def _train_one(job, attempts=3):
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
 
-    # BC 初始化：bc_ppo / bc_ppo_stable 复用同 task+seed 的共享 BC checkpoint
+    # BC 初始化：bc_ppo / bc_ppo_stable 复用同 task+seed 的共享 BC checkpoint；
+    # bc_flashsac 直接在 FlashSACRunner 内部做 actor 回归 + replay buffer 注入
     bc_dir = OUT_ROOT / task / "bc_shared" / f"seed_{seed}"
     ckpt = bc_dir / "bc_checkpoint.pt"
     bc_src = "None"
@@ -144,12 +161,18 @@ def _train_one(job, attempts=3):
             % (recipe["steps"], recipe["epochs"], recipe["batch_size"],
                recipe["lr"], recipe["fit_critic"], str(ckpt))
         )
+    elif method == "bc_flashsac":
+        recipe = _bc_recipe(task)
+        bc_src = (
+            "{'steps': %r, 'epochs': 50, 'batch_size': 2048, 'lr': %g, 'critic_warmup_steps': 100}"
+            % (recipe["steps"], recipe["lr"])
+        )
 
     # 写临时 runner 脚本（每次尝试重写），避免 python -c 的引号嵌套问题
     runner = OUT_ROOT / f"_tmp_runner_{task}_{method}_{seed}.py"
     proc = None
     for attempt in range(1, attempts + 1):
-        runner.write_text(_runner_template(task, method, seed, str(out), bc_src))
+        runner.write_text(_runner_template(task, method, seed, str(out), bc_src, tier=tier))
         try:
             proc = subprocess.run(
                 [sys.executable, str(runner)], cwd=_ROOT,
@@ -212,7 +235,7 @@ def _bc_init_template(task, seed, bc_dir, ckpt):
     )
 
 
-def _runner_template(task, method, seed, out, bc_src):
+def _runner_template(task, method, seed, out, bc_src, tier=None):
     """生成训练 runner 脚本（子进程隔离，异常写 stderr 便于定位）。"""
     lines = [
         "import sys, traceback",
@@ -226,6 +249,24 @@ def _runner_template(task, method, seed, out, bc_src):
         "    'performance': True,",
         "}",
     ]
+    if tier is not None:
+        canonical_tier = TIER_ALIASES[tier]
+        lines += [
+            "from environments import ENV_REGISTRY",
+            "from environments.common.tiers import tier_env_kwargs",
+            "overrides['env_kwargs'] = tier_env_kwargs(%r, %r, ENV_REGISTRY[%r][0])"
+            % (task, canonical_tier, task),
+        ]
+    if method in ("flashsac_scratch", "bc_flashsac", "residual_flashsac"):
+        lines += [
+            "from configs.tasks import get_task_spec",
+            "_spec = get_task_spec(%r)" % task,
+            "_sac_envs, _sac_steps = 256, 32",
+            "overrides['algo'] = 'flash_sac'",
+            "overrides['num_envs'] = _sac_envs",
+            "overrides['num_steps_per_env'] = _sac_steps",
+            "overrides['updates'] = max(1, int(_spec.flashsac_transitions // (_sac_envs * _sac_steps)))",
+        ]
     if method == "bc_ppo_stable":
         # 稳定化 BC->PPO：冻结 BC 观测归一化 + KL 锚定 BC 策略 + 前 10 次更新冻结 actor 预热 critic
         lines += [
@@ -234,7 +275,7 @@ def _runner_template(task, method, seed, out, bc_src):
             "overrides['bc_anchor'] = {'coef': 0.05}",
             "overrides['actor_freeze_updates'] = 10",
         ]
-    elif method == "residual_ppo":
+    elif method in ("residual_ppo", "residual_flashsac"):
         # 残差方法：外包基线控制器，actor 输出层零初始化（未训练时残差恒为 0）
         lines += [
             "from algorithms.baselines.baselines import build_baseline",
@@ -245,8 +286,9 @@ def _runner_template(task, method, seed, out, bc_src):
             "                         residual_rho=%g, residual_squash='identity', task=_task)" % RESIDUAL_RHO,
             "",
             "overrides['env_wrapper'] = _wrap",
-            "overrides['runner_init_hook'] = zero_init_policy_output",
         ]
+        if method == "residual_ppo":
+            lines.append("overrides['runner_init_hook'] = zero_init_policy_output")
     lines += [
         "",
         "try:",
@@ -338,6 +380,7 @@ def main():
     parser.add_argument("--seeds", nargs="*", type=int, default=TRAIN_SEEDS)
     parser.add_argument("--eval-seeds", nargs="*", type=int, default=EVAL_SEEDS)
     parser.add_argument("--methods", nargs="*", default=METHODS, choices=METHODS)
+    parser.add_argument("--tier", default=None, choices=tuple(TIER_ALIASES.keys()))
     parser.add_argument("--workers", type=int, default=2)
     args = parser.parse_args()
 
@@ -346,7 +389,7 @@ def main():
 
     # --- 训练 ---
     if args.phase in ("train", "all"):
-        jobs = [(t, m, s) for t in args.tasks for s in args.seeds for m in args.methods]
+        jobs = [(t, m, s, args.tier) for t in args.tasks for s in args.seeds for m in args.methods]
         log(f"=== 训练阶段: {len(jobs)} runs, {workers} workers ===")
         _run_pool(jobs, _train_one, workers)
 

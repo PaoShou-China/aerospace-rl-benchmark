@@ -397,7 +397,7 @@ class FlashSACRunner:
                         )
 
                     q1, q2 = self.critic(b_obs, b_act)
-                    c_loss = F.mse_loss(q1, target_q) + F.mse_loss(q2, target_q)
+                    c_loss = F.smooth_l1_loss(q1, target_q) + F.smooth_l1_loss(q2, target_q)
                     self.critic_opt.zero_grad(set_to_none=True)
                     c_loss.backward()
                     torch.nn.utils.clip_grad_norm_(self.critic.parameters(), 10.0)
@@ -412,7 +412,7 @@ class FlashSACRunner:
                     torch.nn.utils.clip_grad_norm_(self.actor.parameters(), 10.0)
                     self.actor_opt.step()
 
-                    alpha_loss = -(self.log_alpha.exp() * (lp.detach() + self.target_entropy)).mean()
+                    alpha_loss = -(self.log_alpha * (lp.detach() + self.target_entropy)).mean()
                     self.alpha_opt.zero_grad(set_to_none=True)
                     alpha_loss.backward()
                     self.alpha_opt.step()
@@ -423,12 +423,92 @@ class FlashSACRunner:
 
             self.current_learning_iteration += 1
 
+    def bc_pretrain(
+        self,
+        obs: torch.Tensor,
+        acts: torch.Tensor,
+        rews: torch.Tensor | None = None,
+        next_obs: torch.Tensor | None = None,
+        terms: torch.Tensor | None = None,
+        *,
+        epochs: int = 50,
+        batch_size: int = 2048,
+        lr: float = 1e-3,
+        critic_warmup_steps: int = 100,
+    ) -> dict:
+        """Behavior-cloning warm-start for FlashSAC (actor regression + buffer seeding + critic warmup)."""
+        obs_t = obs.reshape(-1, obs.shape[-1]).to(device=self.device, dtype=torch.float32)
+        acts_t = acts.reshape(-1, acts.shape[-1]).to(device=self.device, dtype=torch.float32).clamp(-1.0, 1.0)
+        n = obs_t.shape[0]
+        if self.obs_norm is not None:
+            self.obs_norm.update(obs_t)
+
+        opt = torch.optim.AdamW(self.actor.parameters(), lr=lr, weight_decay=1e-4)
+        self.actor.train()
+        last_loss = 0.0
+        for _ in range(max(int(epochs), 1)):
+            perm = torch.randperm(n, device=self.device)
+            for i in range(0, n, batch_size):
+                idx = perm[i : i + batch_size]
+                bo = self._norm(obs_t[idx])
+                ba = acts_t[idx]
+                mean, _ = self.actor(bo)
+                pred = torch.tanh(mean)
+                loss = F.mse_loss(pred, ba)
+                opt.zero_grad(set_to_none=True)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(self.actor.parameters(), 10.0)
+                opt.step()
+                last_loss = float(loss.item())
+
+        seeded = 0
+        if rews is not None and next_obs is not None and terms is not None:
+            r_t = rews.reshape(-1).to(device=self.device, dtype=torch.float32)
+            no_t = next_obs.reshape(-1, obs.shape[-1]).to(device=self.device, dtype=torch.float32)
+            tm_t = terms.reshape(-1).to(device=self.device, dtype=torch.float32)
+            # Seed replay buffer in chunks so capacity wraps cleanly.
+            chunk = min(n, self.buf.capacity)
+            for i in range(0, chunk, 4096):
+                j = min(i + 4096, chunk)
+                self.buf.add_batch(obs_t[i:j], acts_t[i:j], r_t[i:j], no_t[i:j], tm_t[i:j])
+            seeded = chunk
+            if self.buf.size >= self.batch_size and critic_warmup_steps > 0:
+                for _ in range(int(critic_warmup_steps)):
+                    b_obs, b_act, b_rew, b_next, b_term = self.buf.sample(self.batch_size)
+                    b_obs = self._norm(b_obs)
+                    b_next = self._norm(b_next)
+                    with torch.no_grad():
+                        n_act, n_lp = self.actor.sample(b_next)
+                        q1_t, q2_t = self.critic_tgt(b_next, n_act)
+                        alpha = self.log_alpha.exp().detach()
+                        target_q = b_rew + self.gamma * (1.0 - b_term) * (
+                            torch.minimum(q1_t, q2_t) - alpha * n_lp
+                        )
+                    q1, q2 = self.critic(b_obs, b_act)
+                    c_loss = F.smooth_l1_loss(q1, target_q) + F.smooth_l1_loss(q2, target_q)
+                    self.critic_opt.zero_grad(set_to_none=True)
+                    c_loss.backward()
+                    torch.nn.utils.clip_grad_norm_(self.critic.parameters(), 10.0)
+                    self.critic_opt.step()
+                    with torch.no_grad():
+                        for p, pt in zip(self.critic.parameters(), self.critic_tgt.parameters()):
+                            pt.lerp_(p, self.tau)
+
+        return {
+            "bc_actor_mse": round(last_loss, 6),
+            "bc_pairs": int(n),
+            "buffer_seeded": int(seeded),
+        }
+
     def save(self, path: str | None = None, infos: dict | None = None) -> dict:
         state = {
             "algo": "flash_sac",
             "actor": self.actor.state_dict(),
             "critic": self.critic.state_dict(),
             "critic_tgt": self.critic_tgt.state_dict(),
+            "actor_opt": self.actor_opt.state_dict(),
+            "critic_opt": self.critic_opt.state_dict(),
+            "alpha_opt": self.alpha_opt.state_dict(),
             "obs_norm": self.obs_norm.state_dict() if self.obs_norm is not None else None,
             "log_alpha": self.log_alpha.detach().cpu(),
             "iter": self.current_learning_iteration,
@@ -443,6 +523,13 @@ class FlashSACRunner:
         self.actor.load_state_dict(data["actor"])
         self.critic.load_state_dict(data["critic"])
         self.critic_tgt.load_state_dict(data["critic_tgt"])
+        if load_optimizer:
+            if "actor_opt" in data:
+                self.actor_opt.load_state_dict(data["actor_opt"])
+            if "critic_opt" in data:
+                self.critic_opt.load_state_dict(data["critic_opt"])
+            if "alpha_opt" in data:
+                self.alpha_opt.load_state_dict(data["alpha_opt"])
         if self.obs_norm is not None and data.get("obs_norm") is not None:
             self.obs_norm.load_state_dict(data["obs_norm"])
         with torch.no_grad():
