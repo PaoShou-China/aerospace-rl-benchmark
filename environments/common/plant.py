@@ -1783,7 +1783,7 @@ class TensorPlant:
             if self.realistic and self.vehicle == "quadplane":
                 # Lift-rotor downwash flows along body -z; relative to the wing
                 # this adds +z apparent air velocity (download, not fake lift).
-                q_mean = self._wash_boost.mean(dim=-1)  # (N, S)
+                q_mean = self._wash_boost.reshape(self.n, len(self.surface_ids), -1).mean(dim=-1)
                 w_ind = (2.0 * q_mean / self.air_density[:, None].clamp_min(0.1)).clamp_min(0.0).sqrt()
                 surf_air_vel = surf_air_vel.clone()
                 surf_air_vel[..., 2] = surf_air_vel[..., 2] + w_ind

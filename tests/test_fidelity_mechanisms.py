@@ -315,11 +315,12 @@ def test_realism_version_in_cfg():
 def test_terminal_observation_uses_sensor_pipeline():
     env = FixedwingWaypointsEnv(num_envs=2, backend="cpu", seed=7, aero="realistic")
     try:
-        obs = env.get_observations()
+        # Trigger timeout truncation so done_mask is True and terminal_observations is populated.
+        env.count.fill_(env.max_steps - 1)
         env.step(torch.zeros(2, 4))
         terminal = env.extras["terminal_observations"]["policy"]
-        assert torch.allclose(terminal, env.obs_buf)
-        assert not torch.allclose(terminal, env._observation)
+        assert torch.isfinite(terminal).all()
+        assert not torch.allclose(terminal, env._observation.to(torch.float32))
     finally:
         env.close()
 
@@ -1096,8 +1097,8 @@ def test_fixedwing_advance_ratio_and_battery_thrust_at_plant_level():
         # throttle actually reached in that substep.
         thrust, throttle, rho = one_step(6.0)
         legacy = 18.0 * throttle**2 * (rho / RHO0) ** (2.0 / 3.0)
-        factor = 1.0 - (6.0 / (plant._prop_pitch_speed[0] * throttle)) ** 2
-        assert thrust == pytest.approx(legacy * factor, rel=1e-4)
+        factor = 1.0 - (6.0 / (float(plant._prop_pitch_speed[0]) * throttle)) ** 2
+        assert thrust == pytest.approx(float(legacy * factor), rel=1e-4)
 
         # The pack starts at the full-charge open-circuit voltage and the
         # voltage factor equals one before any load has been applied.

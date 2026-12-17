@@ -43,6 +43,6 @@ jobs:
 
       - name: Run CPU unit, dynamics, and spacecraft contract checks
         run: |
-          python -m pytest -q tests/test_unit_core.py tests/test_dynamics_cross_validation.py tests/test_domain_randomization_broadcast.py
+          python -m pytest -q tests/test_unit_core.py tests/test_dynamics_cross_validation.py tests/test_domain_randomization_broadcast.py tests/test_audit_regressions.py
           python -m scripts.check_environments /tmp/env_check_ref --tasks satellite transfer docking rendezvous --num-envs 8 --steps 10 --backend cpu
           python -m scripts.check_environments /tmp/env_check_rep --reference /tmp/env_check_ref --tasks satellite transfer docking rendezvous --num-envs 8 --steps 10 --backend cpu

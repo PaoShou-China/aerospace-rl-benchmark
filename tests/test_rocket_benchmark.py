@@ -97,7 +97,7 @@ class ProtocolTests(unittest.TestCase):
         manifest = json.loads((base / "benchmark_v2_manifest.json").read_text())
         trees = []
         for filename in ("rocket.urdf", "rocket_v2.urdf"):
-            data = (base / filename).read_bytes()
+            data = (base / filename).read_bytes().replace(b"\r\n", b"\n")
             self.assertEqual(hashlib.sha256(data).hexdigest(), manifest["files"][filename])
             trees.append(ET.fromstring(data.split(b"</robot>")[0] + b"</robot>"))
         changed = 0
