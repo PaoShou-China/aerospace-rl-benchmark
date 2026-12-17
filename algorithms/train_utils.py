@@ -411,19 +411,22 @@ def run_training(
     out = Path(out_dir) if out_dir is not None else root / "results" / task
     out.mkdir(parents=True, exist_ok=True)
     if not resume and clean:
-        # fresh run: drop stale models, tensorboard events and reports
-        for p in list(out.glob("model_*.pt")) + [
-            out / "checkpoint.pt",
-            out / "run.json",
-            out / "config.json",
-            out / "params",
-        ]:
-            if p.is_dir():
-                shutil.rmtree(p)
-            elif p.exists():
-                p.unlink()
-        for p in out.glob("events.out.tfevents.*"):
-            p.unlink()
+        # Archive existing artifacts into a recoverable previous-* dir instead
+        # of permanently deleting previous training runs.
+        existing = [
+            p for p in out.iterdir()
+            if (
+                p.name in {"checkpoint.pt", "run.json", "config.json", "params"}
+                or p.match("model_*.pt")
+                or p.match("events.out.tfevents.*")
+                or p.match("eval*.json")
+            )
+        ]
+        if existing:
+            import tempfile
+            archive = Path(tempfile.mkdtemp(prefix="previous-", dir=out))
+            for artifact in existing:
+                artifact.rename(archive / artifact.name)
 
     env_kwargs = dict(env_kwargs or {})
     # A saved rocket contract pins the physical variation and policy rate.

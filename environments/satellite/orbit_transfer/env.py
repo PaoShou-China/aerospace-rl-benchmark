@@ -54,6 +54,9 @@ from environments.common.plant import TensorRandom
 from environments.common.dynamics import COMPUTE_DTYPE
 from algorithms.baselines.baselines import TransferGaussBaseline
 
+# 1 cm in the weighted radius objective, above sub-mm no-thrust drift so
+# zero-thrust episodes cannot trigger false R > 0 success from float rounding.
+SUCCESS_MARGIN = 1e-6
 
 from environments.common.residual import ResidualActionMixin
 from environments.common.base_env import BaseEnv
@@ -363,9 +366,9 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         # Terminal R is metrics-only now (success criterion + Episode logging):
         # the training reward already contains it via telescoping.
         self.terminal_reward.copy_(torch.where(grant, phi, self.terminal_reward))
-        # Task-level success: reference objective R > 0 at the final orbit.
+        # Task-level success: reference objective R > SUCCESS_MARGIN at the final orbit.
         # (The reference reports is_success=True at any done, vacuous here.)
-        self.complete |= grant & (phi > 0)
+        self.complete |= grant & (phi > SUCCESS_MARGIN)
         self.truncated |= grant
         self._phi.copy_(phi)
 

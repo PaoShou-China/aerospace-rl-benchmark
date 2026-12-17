@@ -200,7 +200,7 @@ class ResidualVecEnv:
         else:
             rho = _as_channel_vector(residual_rho, a, d)
             limits = rho * width
-        if float(limits.min()) <= 0.0:
+        if not torch.isfinite(limits).all() or float(limits.min()) <= 0.0:
             raise ValueError("residual limits must be strictly positive")
         if torch.any(limits > 0.5 * width + 1e-12):
             raise ValueError(
@@ -280,7 +280,7 @@ class ResidualVecEnv:
         if torch.is_tensor(scale_t):
             scale_t = scale_t.to(device=r_abs.device, dtype=r_abs.dtype)
         eff_limit = self.residual_limit.abs().to(r_abs.dtype) * scale_t
-        at_limit = r_abs > (eff_limit - 1e-4)
+        at_limit = (eff_limit > 0) & (r_abs >= eff_limit * 0.9999)
         s["residual_clip_envsteps"] += at_limit.any(-1).sum().to(torch.float32)
         # residual opposing the nominal action on at least one channel
         cancelling = (residual * nominal).sum(-1) < 0
@@ -332,8 +332,8 @@ class ResidualVecEnv:
     def set_authority_fraction(self, fraction):
         """Scale the residual authority (success-gated curriculum hook target)."""
         fraction = float(fraction)
-        if not 0.0 <= fraction:
-            raise ValueError("authority fraction must be non-negative")
+        if not math.isfinite(fraction) or fraction < 0.0:
+            raise ValueError("authority fraction must be finite and non-negative")
         self.authority_fraction = fraction
         return fraction
 

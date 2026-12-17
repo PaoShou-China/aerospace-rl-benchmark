@@ -451,6 +451,7 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         }
         for k in keys:
             self.completed_metrics[f"rew_{k}"] = torch.zeros_like(self.touch_speed)
+        self.completed_metrics["fuel_remaining_frac"] = torch.zeros_like(self.touch_speed)
 
         self.extras = dict()
         self.cfg = dict(self.task_cfg)
@@ -801,6 +802,10 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         # reward attribution at done: accumulate the per-episode component sums
         for k, buf in self.reward_components.items():
             self.completed_metrics[f"rew_{k}"] += torch.where(done, buf, 0.0)
+        if hasattr(self.plant, "fuel") and self.plant.fuel is not None:
+            total_fuel = float(self.plant.params.get("propellant_params", {}).get("total_fuel", 1.0))
+            fuel_frac = (self.plant.fuel.to(COMPUTE_DTYPE) / max(total_fuel, 1e-6)).clamp(0.0, 1.0)
+            self.completed_metrics["fuel_remaining_frac"] += torch.where(done, fuel_frac, 0.0)
         # snapshot for the step return: reset_idx below clears terminated/truncated
         term_out, trunc_out = self.terminated.clone(), self.truncated.clone()
 
