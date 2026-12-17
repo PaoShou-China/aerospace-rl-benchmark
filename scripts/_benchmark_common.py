@@ -1,9 +1,9 @@
 """Shared provenance, unified JSON schema, and control-quality evaluation helpers
-for the ICML benchmark experiment suite (E1–E5).
+for the AerospaceRL benchmark experiment suite (E1–E5).
 
 Why this module exists
 ----------------------
-All five ICML pipelines (E1 main 5-seed benchmark, E2 control-quality telemetry,
+All five benchmark pipelines (E1 main 5-seed benchmark, E2 control-quality telemetry,
 E3 `T1_realistic_dr` robustness recovery, E4 off-policy SAC/TD3 cross-check,
 and E5 POMDP vs. MDP resource-observability ablation) must:
   1. Record identical provenance (`git_sha`, `git_dirty`, `hardware`, seeds,
@@ -159,7 +159,7 @@ def build_run_provenance(
 
 
 def aggregate_per_seed(per_seed: list[dict[str, Any]]) -> dict[str, Any]:
-    """Aggregate per-seed evaluation dicts into the unified ICML summary block.
+    """Aggregate per-seed evaluation dicts into the unified summary block.
 
     Never averages across different tasks; computes `mean`, `std`, `min`, `max`
     across the provided seeds for a single `(task, method_or_condition)`.
@@ -228,7 +228,7 @@ def build_summary_payload(
     eval_seeds: list[int],
     total_wall_seconds: float,
 ) -> dict[str, Any]:
-    """Assemble the exact top-level `summary.json` schema required for ICML tables."""
+    """Assemble the top-level `summary.json` schema for benchmark reporting."""
     sha, dirty = git_provenance()
     return {
         "metadata": {

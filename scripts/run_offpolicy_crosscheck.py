@@ -11,7 +11,7 @@ Because FlashSAC uses the exact same `RslVecEnv` / `run_training()` /
 `checkpoint.pt` / `config.json` / `run.json` pipeline as PPO, checkpoints can
 also be evaluated directly with `scripts/eval.py` and `scripts/eval_control_quality.py`.
 
-Output: `results/offpolicy_crosscheck/summary.json` (unified ICML schema).
+Output: `results/offpolicy_crosscheck/summary.json` (unified benchmark schema).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ if str(_ROOT) not in sys.path:
 
 from algorithms.train_utils import run_training
 from environments.common.tiers import tier_env_kwargs
-from scripts._icml_common import (
+from scripts._benchmark_common import (
     FORMAL_EVAL_SEEDS,
     FORMAL_TRAIN_SEEDS,
     aggregate_per_seed,

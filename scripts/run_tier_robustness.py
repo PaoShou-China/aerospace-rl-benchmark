@@ -16,7 +16,7 @@ Key properties
   `tier="T1_realistic_dr"`, `seed`, `eval_seeds`).
 - Supports `--smoke-test` (1 task, 1 seed, 2 updates, 32 envs) for < 2 min
   end-to-end verification.
-- Outputs the unified ICML schema to `results/tier_robustness/summary.json`.
+- Outputs the unified benchmark schema to `results/tier_robustness/summary.json`.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ if str(_ROOT) not in sys.path:
 from algorithms.baselines.baselines import build_baseline
 from algorithms.train_utils import run_training
 from environments.common.tiers import tier_env_kwargs
-from scripts._icml_common import (
+from scripts._benchmark_common import (
     FORMAL_EVAL_SEEDS,
     FORMAL_TRAIN_SEEDS,
     aggregate_per_seed,

@@ -15,7 +15,7 @@ What this script does
 3. Optionally invokes `scripts/plot_diagnostics.py <task> --checkpoint <ckpt> --compare --pdf`
    for representative seeds of `rocket`, `satellite`, and `docking`, saving
    paired RL-vs-classical trajectory PDFs into `results/5seed/diagnostics_compare/`.
-4. Writes the unified ICML JSON artifact `results/5seed/control_quality.json`.
+4. Writes the unified JSON artifact `results/5seed/control_quality.json`.
 
 Usage
 -----
@@ -44,7 +44,7 @@ from algorithms.baselines.baselines import build_baseline
 from algorithms.residual.residual_env import ResidualVecEnv
 from algorithms.train_utils import RslVecEnv, build_cfg
 from environments.common.tiers import tier_env_kwargs
-from scripts._icml_common import (
+from scripts._benchmark_common import (
     ALL_10_TASKS,
     FORMAL_EVAL_SEEDS,
     FORMAL_TRAIN_SEEDS,

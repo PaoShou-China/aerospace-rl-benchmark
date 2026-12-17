@@ -1,7 +1,7 @@
 """Evaluation and robustness tier presets for AerospaceRL Benchmark.
 
 This module centralizes the three standardized difficulty tiers used across
-the ICML benchmark experiments so that every runner (`run_experiment.py`,
+the benchmark experiments so that every runner (`run_experiment.py`,
 `run_tier_robustness.py`, etc.) passes identical environment kwargs:
 
 - ``T0_nominal``:

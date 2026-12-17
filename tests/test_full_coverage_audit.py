@@ -4,7 +4,7 @@ Covers:
   1. configs/tasks.py consistency against ENV_REGISTRY and train_*.py modules
   2. aerospace_rl package facade and CLI entry point
   3. scripts/aggregate_report.py (IQM, bootstrap CI, JSON tree loading, LaTeX)
-  4. scripts/_icml_common.py (pre-reset physical metrics on Docking & ResidualVecEnv)
+  4. scripts/_benchmark_common.py (pre-reset physical metrics on Docking & ResidualVecEnv)
   5. algorithms/common/{rollout_utils,logging_utils,policy_io}.py
   6. algorithms/ppo/kl_anchor.py (rsl-rl 5.3.0 load/save contract)
   7. environments/common/plant.py (fixedwing decoupled rudder, quadplane hover download)
@@ -32,7 +32,7 @@ from environments import ENV_REGISTRY
 from environments.common.tiers import tier_env_kwargs
 from environments.satellite.rendezvous_docking.env import SpaceDockingEnv
 from scripts import aggregate_report as agg
-from scripts._icml_common import evaluate_policy_telemetry
+from scripts._benchmark_common import evaluate_policy_telemetry
 
 
 def test_task_specs_match_registry_and_train_modules():
@@ -73,7 +73,7 @@ def test_aggregate_report_iqm_ci_and_latex(tmp_path):
     assert len(scores[("docking", "ppo_scratch")]) == 3
 
 
-def test_icml_telemetry_extracts_prereset_fuel_on_residual_env():
+def test_telemetry_extracts_prereset_fuel_on_residual_env():
     base = SpaceDockingEnv(num_envs=4, backend="cpu", seed=7, domain_randomize=False)
     ctrl = build_baseline("docking", base, None)
     env = ResidualVecEnv(base, ctrl, residual_rho=0.05, task="docking")

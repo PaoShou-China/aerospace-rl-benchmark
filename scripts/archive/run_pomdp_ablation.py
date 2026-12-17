@@ -12,7 +12,7 @@ Conditions per task:
   - `pomdp_6d__residual_ppo`   (`expose_resources=False`, Residual-PPO rho=0.05)
   - `mdp_8d__residual_ppo`     (`expose_resources=True`,  Residual-PPO rho=0.05)
 
-Output: `results/pomdp_ablation.json` (unified ICML schema).
+Output: `results/pomdp_ablation.json` (unified benchmark schema).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from algorithms.train_utils import run_training
-from scripts._icml_common import (
+from scripts._benchmark_common import (
     FORMAL_EVAL_SEEDS,
     FORMAL_TRAIN_SEEDS,
     aggregate_per_seed,
@@ -141,7 +141,7 @@ def main() -> None:
                         tb_dir = None
                         try:
                             from scripts.eval_control_quality import _load_checkpoint_policy
-                            from scripts._icml_common import evaluate_policy_telemetry
+                            from scripts._benchmark_common import evaluate_policy_telemetry
                             from algorithms.residual.residual_env import ResidualVecEnv
 
                             env, policy, tb_dir = _load_checkpoint_policy(

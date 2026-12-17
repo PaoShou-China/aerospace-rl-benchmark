@@ -32,7 +32,7 @@ if str(_ROOT) not in sys.path:
 
 from algorithms.flash_sac import FLASHSAC_TASK_DEFAULTS, FlashSACRunner, get_flashsac_task_cfg
 from algorithms.train_utils import RslVecEnv
-from scripts._icml_common import (
+from scripts._benchmark_common import (
     ALL_10_TASKS,
     SPACE_TASKS,
     evaluate_policy_telemetry,

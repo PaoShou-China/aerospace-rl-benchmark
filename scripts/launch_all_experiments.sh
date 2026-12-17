@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Master launcher for the AerospaceRL Benchmark ICML experiment suite (E1–E5).
+# Master launcher for the AerospaceRL Benchmark experiment suite (E1–E5).
 #
 # Execution order: fastest -> slowest so early tables/plots are ready first:
 #   Stage 1 (E5)       : POMDP (6-D) vs MDP (8-D) ablation on docking & rendezvous (~0.5 h)
@@ -52,4 +52,4 @@ echo "=== Stage 5/6: E3 T1_realistic_dr robustness recovery ==="
 echo "=== Stage 6/6: E4 Off-policy (FlashSAC) cross-check ==="
 "${PYTHON}" scripts/run_offpolicy_crosscheck.py --methods flash_sac --resume
 
-echo "=== ALL ICML EXPERIMENT STAGES COMPLETE ==="
+echo "=== ALL BENCHMARK EXPERIMENT STAGES COMPLETE ==="

@@ -3,7 +3,7 @@
 Zero heavy dependencies (no ``arch``/``pandas`` version conflicts): computes
 exact Interquartile Mean (IQM), 95% stratified bootstrap confidence intervals,
 and mean +/- std across multi-seed evaluation JSON reports, and optionally
-emits Markdown or ICML LaTeX table rows.
+emits Markdown or LaTeX table rows.
 
 Usage:
     python scripts/aggregate_report.py --root results/5seed
