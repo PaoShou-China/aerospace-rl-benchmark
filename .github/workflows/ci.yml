@@ -20,18 +20,26 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch
-          pip install numpy scipy tensordict pytest
+          pip install numpy scipy tensordict pytest ruff
+          pip install --no-deps -e .
 
-      - name: Syntax check all Python modules
+      - name: Lint core framework modules with ruff
+        run: |
+          ruff check aerospace_rl configs algorithms/common scripts/eval_common.py scripts/aggregate_report.py scripts/check_environments.py scripts/reproduce_paper.py
+
+      - name: Syntax check all Python modules & CLI smoke test
         run: |
           python -c "
           import py_compile
           from pathlib import Path
-          files = list(Path('environments').rglob('*.py')) + list(Path('algorithms').rglob('*.py')) + list(Path('scripts').rglob('*.py'))
+          roots = ['aerospace_rl', 'configs', 'environments', 'algorithms', 'scripts']
+          files = [f for r in roots for f in Path(r).rglob('*.py')]
           for f in files:
               py_compile.compile(str(f), doraise=True)
           print(f'Compiled {len(files)} Python files cleanly.')
           "
+          aerospacerl list
+          python scripts/reproduce_paper.py --dry-run
 
       - name: Run CPU unit, dynamics, and spacecraft contract checks
         run: |

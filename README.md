@@ -5,6 +5,7 @@
 <p align="center"><strong>Aerospace control · GPU-parallel simulation · Reinforcement learning</strong></p>
 
 <p align="center">
+  <a href="https://github.com/PaoShou-China/aerospace-rl-benchmark/actions/workflows/ci.yml"><img src="https://github.com/PaoShou-China/aerospace-rl-benchmark/actions/workflows/ci.yml/badge.svg?style=flat-square" alt="CI"></a>
   <a href="https://paoshou-china.github.io/aerospace-rl-benchmark/"><img src="https://img.shields.io/badge/Project%20Page-Live%20Demos%20%26%203D%20Telemetry-00549d?style=flat-square" alt="Project Page"></a>
   <img src="https://img.shields.io/badge/Tasks-10%20(6%20Atmo%20%2B%204%20Space)-0ea5e9?style=flat-square" alt="10 Tasks">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square" alt="Python 3.10+">
@@ -43,12 +44,25 @@ and segmented CUDA graphs.
 git clone https://github.com/PaoShou-China/aerospace-rl-benchmark.git
 cd aerospace-rl-benchmark
 python -m pip install -r requirements.txt
+python -m pip install --no-deps -e .
 
-python environments/multirotor/train_quadx.py   # train (parameters live in the file)
-python scripts/eval.py quadx                     # evaluate a checkpoint
-python scripts/baseline_eval.py quadx            # evaluate the classical baseline
+# Unified GPU-native CLI (RSL-RL VecEnv; no Gymnasium)
+aerospacerl list                                 # list all 10 tasks & budgets
+aerospacerl train quadx                          # train a task
+aerospacerl eval quadx                           # evaluate a checkpoint
+aerospacerl baseline quadx                       # evaluate classical GNC baseline
+python scripts/reproduce_paper.py --dry-run      # inspect full paper pipeline
 python scripts/visualize.py quadx                # render HD PBR 3D mission replay (MP4)
 python scripts/plot_diagnostics.py quadx --pdf   # export 3D trajectory + GNC plots & HTML
+```
+
+Programmatic GPU-native Python API:
+
+```python
+import aerospace_rl as arl
+
+env = arl.make("quadx", num_envs=1024, backend="gpu")  # RSL-RL VecEnv directly on CUDA
+obs = env.get_observations()
 ```
 
 A CUDA build of PyTorch is required for the six Genesis tasks on the GPU
