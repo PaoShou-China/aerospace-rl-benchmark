@@ -22,7 +22,7 @@ if [[ "${SMOKE}" == "--smoke-test" ]]; then
   SMOKE_DIR="${TMPDIR:-/tmp}/smoke_results"
   mkdir -p "${SMOKE_DIR}"
   echo "=== [SMOKE] E5: POMDP vs MDP ablation ==="
-  "${PYTHON}" scripts/run_pomdp_ablation.py --smoke-test --out-root "${SMOKE_DIR}/e5" --out "${SMOKE_DIR}/pomdp_ablation.json"
+  "${PYTHON}" scripts/archive/run_pomdp_ablation.py --smoke-test --out-root "${SMOKE_DIR}/e5" --out "${SMOKE_DIR}/pomdp_ablation.json"
   echo "=== [SMOKE] E2: Control-quality telemetry ==="
   "${PYTHON}" scripts/eval_control_quality.py --smoke-test --out "${SMOKE_DIR}/control_quality.json"
   echo "=== [SMOKE] E3: T1_realistic_dr robustness ==="
@@ -34,14 +34,14 @@ if [[ "${SMOKE}" == "--smoke-test" ]]; then
 fi
 
 echo "=== Stage 1/6: E5 POMDP vs MDP ablation ==="
-"${PYTHON}" scripts/run_pomdp_ablation.py --resume
+"${PYTHON}" scripts/archive/run_pomdp_ablation.py --resume
 
 echo "=== Stage 2/6: E1 Main 5-seed benchmark (4 orbital tasks) ==="
 "${PYTHON}" scripts/run_experiment.py --tasks satellite transfer docking rendezvous --methods ppo_scratch bc_ppo bc_ppo_stable residual_ppo
 
 echo "=== Stage 3/6: E1 Main 5-seed benchmark (6 atmospheric tasks) ==="
 "${PYTHON}" scripts/run_experiment.py --tasks quadx quadx_track fixedwing quadplane rocket missile --methods ppo_scratch bc_ppo bc_ppo_stable residual_ppo
-"${PYTHON}" scripts/aggregate_5seed.py
+"${PYTHON}" scripts/aggregate_report.py --root results/5seed --out results/5seed/iqm_summary.json --latex
 
 echo "=== Stage 4/6: E2 Control-quality telemetry & paired trajectory PDFs ==="
 "${PYTHON}" scripts/eval_control_quality.py --plot-compare

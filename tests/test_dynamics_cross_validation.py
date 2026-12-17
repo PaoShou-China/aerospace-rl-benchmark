@@ -210,11 +210,11 @@ def test_falcon9_rcs_torque_preserves_command_sign():
     assert float(tau[0, 2]) < 0
     assert torch.all(tau.abs() <= F9.rcs.RCS_MAX_TORQUE + 1e-6)
     assert float(mdot[0]) > 0
-    # Engine lit: gimbal owns pitch/yaw, RCS is roll-only.
+    # Engine lit: gimbal owns pitch/yaw (body x/y), RCS is roll-only (body z).
     tau_on, _ = rcs_torque_from_cmd(cmd, torch.ones(1, dtype=torch.bool), F9)
-    assert float(tau_on[0, 0]) < 0
+    assert float(tau_on[0, 0]) == 0.0
     assert float(tau_on[0, 1]) == 0.0
-    assert float(tau_on[0, 2]) == 0.0
+    assert float(tau_on[0, 2]) < 0
 
 
 def test_falcon9_v1_baseline_uses_the_real_scale_fuel_mass():

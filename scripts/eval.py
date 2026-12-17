@@ -131,11 +131,16 @@ def main():
             design=residual_cfg.get("controller_design"),
         )
         rho = residual_cfg.get("residual_rho", cfg.get("residual_rho", 0.05))
-        squash = residual_cfg.get("residual_squash", cfg.get("residual_squash", "tanh"))
+        squash = residual_cfg.get("residual_squash", cfg.get("residual_squash", "identity"))
+        gate = residual_cfg.get("phase_gate", cfg.get("phase_gate"))
+        if gate is not None:
+            rho_arg = {"channels": rho, "gate": gate}
+        else:
+            rho_arg = rho if isinstance(rho, (list, tuple, dict)) else float(rho)
         env = ResidualVecEnv(
             env,
             controller,
-            residual_rho=rho if isinstance(rho, (list, tuple)) else float(rho),
+            residual_rho=rho_arg,
             residual_squash=squash,
             task=args.vehicle,
         )

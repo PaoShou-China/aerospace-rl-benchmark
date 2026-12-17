@@ -30,11 +30,22 @@ def run_deterministic_eval(
     on_done: Callable[[torch.Tensor], None] | None = None,
     sat_threshold: float = 0.95,
 ) -> dict:
-    """Run unbiased first-episode deterministic evaluation with 4-axis physical metrics."""
+    """Run unbiased first-episode deterministic evaluation with 4-axis physical metrics.
+
+    Saturation and action smoothness are measured strictly on the first active
+    episode of each replica (no cross-reset jumps, no short-episode bias) and
+    on the actual applied actuator command (``env.last_applied`` for
+    ``ResidualVecEnv``, otherwise the policy output).
+    """
     cohort = FirstEpisodes(env)
     obs = env.get_observations()
-    sat_sum = torch.zeros((), device=env.device, dtype=torch.float64)
-    smooth_sum = torch.zeros((), device=env.device, dtype=torch.float64)
+    n_envs = int(env.num_envs)
+    dev = torch.device(env.device)
+    alive = torch.ones(n_envs, dtype=torch.bool, device=dev)
+    sat_sum = torch.zeros((), device=dev, dtype=torch.float64)
+    sat_count = torch.zeros((), device=dev, dtype=torch.float64)
+    smooth_sum = torch.zeros((), device=dev, dtype=torch.float64)
+    smooth_count = torch.zeros((), device=dev, dtype=torch.float64)
     prev_act = None
     steps = 0
 
@@ -42,14 +53,23 @@ def run_deterministic_eval(
     with torch.no_grad():
         while steps < max_steps:
             actions = policy_fn(obs)
-            act_f = actions.to(torch.float32)
-            sat_sum += (act_f.abs() > sat_threshold).to(torch.float64).mean()
-            if prev_act is not None:
-                smooth_sum += (act_f - prev_act).norm(dim=-1).to(torch.float64).mean()
-            prev_act = act_f.clone()
             obs, _, term, trunc, _ = env.step(actions)
+            applied = getattr(env, "last_applied", actions).to(torch.float32)
+            alive_f = alive.to(torch.float64)
+            n_alive = alive_f.sum()
+            if n_alive > 0:
+                sat_per_env = (applied.abs() > sat_threshold).to(torch.float64).mean(dim=-1)
+                sat_sum += (sat_per_env * alive_f).sum()
+                sat_count += n_alive
+                if prev_act is not None:
+                    diff = (applied - prev_act).norm(dim=-1).to(torch.float64)
+                    smooth_sum += (diff * alive_f).sum()
+                    smooth_count += n_alive
+            prev_act = applied.clone()
+            done = term | trunc
+            alive = alive & ~done
             if on_done is not None:
-                on_done(term | trunc)
+                on_done(done)
             steps += 1
             cohort.update(env)
             if steps % 32 == 0 and cohort.finished():
@@ -67,8 +87,12 @@ def run_deterministic_eval(
             "env_steps": steps,
             "eval_wall_seconds": wall,
             "eval_step_ms": round(1000.0 * wall / max(steps, 1), 4),
-            "actuator_saturation_frac": round(float(sat_sum.item()) / max(steps, 1), 5),
-            "action_smoothness": round(float(smooth_sum.item()) / max(steps - 1, 1), 5),
+            "actuator_saturation_frac": round(
+                float(sat_sum.item()) / max(float(sat_count.item()), 1.0), 5
+            ),
+            "action_smoothness": round(
+                float(smooth_sum.item()) / max(float(smooth_count.item()), 1.0), 5
+            ),
             "task_metrics": task_metrics,
             "repro": collect_repro_metadata(),
         }

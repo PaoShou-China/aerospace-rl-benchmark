@@ -742,8 +742,11 @@ class TensorPlant:
                 divergence_speed=_REALISTIC_DIVERGENCE_SPEED.get(vehicle, 100.0),
             )
             if vehicle in ("fixedwing", "quadplane"):
-                self.fixed_index = torch.tensor([0, 0, 1, 1, 2], device=d, dtype=torch.long)
-                self.fixed_sign = torch.tensor([1, -1, 1, -1, 0], device=d, dtype=COMPUTE_DTYPE)
+                # Surface order: [left_wing, right_wing, htail, vtail, main_wing].
+                # Decoupled 3-axis controls: a0 -> diff ailerons (+,-), a1 -> elevator (+),
+                # a2 -> independent rudder (+), main_wing fixed (0).
+                self.fixed_index = torch.tensor([0, 0, 1, 2, 0], device=d, dtype=torch.long)
+                self.fixed_sign = torch.tensor([1, -1, 1, 1, 0], device=d, dtype=COMPUTE_DTYPE)
             elif vehicle == "rocket":
                 from .consistency import inertial_basis
 
@@ -1669,7 +1672,11 @@ class TensorPlant:
                     _REALISTIC_LINEAR_DRAG["quadx"] * rho_scale[:, None] * vb_air
                 )
                 # Gyroscopic body moment from the four spinning rotors.
-                omega_rotor = (thrust / float(m["thrust_coef"])).clamp_min(0.0).sqrt()
+                # thrust_coef is in N / RPM^2, so convert RPM -> rad/s via 2*pi/60.
+                omega_rotor = (
+                    (thrust / float(m["thrust_coef"])).clamp_min(0.0).sqrt()
+                    * (2.0 * math.pi / 60.0)
+                )
                 h_sum = (_REALISTIC_ROTOR_INERTIA["quadx"] * omega_rotor * self.spin).sum(-1)
                 gyro = rotor_gyro_torque(h_sum, wb)
             force[:, self.body_drag_id] = drag_force
@@ -1747,8 +1754,7 @@ class TensorPlant:
                 cmd = command.index_select(1, self.fixed_index) * self.fixed_sign
             elif self.vehicle == "quadplane":
                 # Surface commands live in action slots [4,5,6] of the 8-dim
-                # quadplane action vector; same fixed_index/sign mapping as
-                # fixedwing (a0=a4 -> ail diff, a1=a5 -> htail+vtail, a2=a6 -> main wing dead).
+                # quadplane action vector: a4 -> ail diff, a5 -> elevator, a6 -> rudder.
                 cmd = command[:, 4:7].index_select(1, self.fixed_index) * self.fixed_sign
             elif self.vehicle == "missile":
                 # skid-to-turn mixer. Torque signs from the fin geometry
@@ -1773,16 +1779,20 @@ class TensorPlant:
                 cmd = torch.stack(
                     (a[:, 1] + a[:, 2], a[:, 1] - a[:, 2], a[:, 0] - a[:, 2], a[:, 0] + a[:, 2]), -1
                 ).clamp(-1, 1)
+            surf_air_vel = self._air_velocity(self.surface_ids, q)
+            if self.realistic and self.vehicle == "quadplane":
+                # Lift-rotor downwash flows along body -z; relative to the wing
+                # this adds +z apparent air velocity (download, not fake lift).
+                q_mean = self._wash_boost.mean(dim=-1)  # (N, S)
+                w_ind = (2.0 * q_mean / self.air_density[:, None].clamp_min(0.1)).clamp_min(0.0).sqrt()
+                surf_air_vel = surf_air_vel.clone()
+                surf_air_vel[..., 2] = surf_air_vel[..., 2] + w_ind
             f, t = self.surfaces.step(
                 cmd,
-                self._air_velocity(self.surface_ids, q),
+                surf_air_vel,
                 density=self.air_density if self.realistic else None,
                 sound_speed=self.sound_speed if self.realistic else None,
-                q_boost=(
-                    self._wash_boost
-                    if self.realistic and self.vehicle == "quadplane"
-                    else None
-                ),
+                q_boost=None,
                 # Rigid-body rotation enters the spanwise station velocities,
                 # which is what gives the realistic model roll/pitch damping.
                 body_rate=wb if self.realistic and self.surfaces.strips > 1 else None,

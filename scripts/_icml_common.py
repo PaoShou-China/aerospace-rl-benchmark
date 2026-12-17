@@ -243,25 +243,34 @@ def build_summary_payload(
     }
 
 
-def _extract_physical_metrics(task: str, env: Any, state: dict[str, Any]) -> dict[str, float]:
-    """Extract task-specific physical cost metrics accumulated during evaluation."""
+def _extract_physical_metrics(
+    task: str,
+    env: Any,
+    state: dict[str, Any],
+    rep: dict[str, Any] | None = None,
+) -> dict[str, float]:
+    """Extract unbiased first-episode task-specific physical cost metrics.
+
+    Reads pre-reset ``FirstEpisodes`` cohort accumulators (``rep``) rather than
+    live post-reset env buffers (which would be zeroed/overwritten by auto-reset).
+    """
     out: dict[str, float] = {}
     dt = float(getattr(env, "dt", 1.0 / float(getattr(env, "agent_hz", 40))))
+    n_eps = max(int((rep or {}).get("episodes_finished", 0)), 1)
+    mc = (rep or {}).get("metric_counts", {}) or {}
 
-    if task in ("docking", "rendezvous") and hasattr(env, "fuel0") and hasattr(env, "fuel"):
-        fuel_used = (float(env.fuel0) - env.fuel).clamp_min(0.0)
-        out["fuel_used_kg"] = round(float(fuel_used.mean().item()), 4)
-    elif task == "rocket" and hasattr(env, "fuel_left"):
-        out["fuel_remaining_frac"] = round(float(env.fuel_left.mean().item()), 4)
-    elif task == "missile" and hasattr(env, "min_distance"):
-        out["miss_distance_m"] = round(float(env.min_distance.mean().item()), 4)
-    elif task == "quadx_track" and hasattr(env, "visible_steps") and hasattr(env, "step_count"):
-        denom = env.step_count.clamp_min(1).to(torch.float32)
-        out["visibility_fraction"] = round(
-            float((env.visible_steps.to(torch.float32) / denom).mean().item()), 4
-        )
+    if task in ("docking", "rendezvous") and "fuel" in mc:
+        out["fuel_used_kg"] = round(float(mc["fuel"]) / n_eps, 4)
+    elif task == "transfer" and "propellant_kg" in mc:
+        out["fuel_used_kg"] = round(float(mc["propellant_kg"]) / n_eps, 6)
+    elif task == "rocket" and "fuel_remaining_frac" in mc:
+        out["fuel_remaining_frac"] = round(float(mc["fuel_remaining_frac"]) / n_eps, 4)
+    elif task == "missile" and "miss_distance" in mc:
+        out["miss_distance_m"] = round(float(mc["miss_distance"]) / n_eps, 4)
+    elif task == "quadx_track" and "visible_fraction" in mc:
+        out["visibility_fraction"] = round(float(mc["visible_fraction"]) / n_eps, 4)
     elif task == "satellite":
-        # Integral of squared gimbal rate commands ||delta_dot||_2^2 * dt.
+        # Integral of squared applied gimbal rate commands ||delta_dot||_2^2 * dt.
         out["gimbal_rate_energy"] = round(float(state.get("act_sq_integral", 0.0)), 4)
 
     if state.get("ep_steps"):
@@ -281,7 +290,7 @@ def evaluate_policy_telemetry(
 
     Computes:
       - `success_rate`, `return_mean`, `violation_rate`
-      - `action_smoothness_l2`: mean ||a_t - a_{t-1}||_2 over active steps
+      - `action_smoothness_l2`: mean ||a_t - a_{t-1}||_2 over active steps (applied action)
       - `saturation_fraction`: fraction of active steps with max_i |a_{t,i}| >= 0.99
       - `physical_metrics`: task-specific physical costs (fuel, miss distance, etc.)
     """
@@ -308,17 +317,18 @@ def evaluate_policy_telemetry(
             if not bool(alive.any()):
                 break
             actions = act_fn(obs).to(device=dev, dtype=torch.float32)
-            a_alive = actions[alive]
+            obs, rew, term, trunc, _ = env.step(actions)
+            applied = getattr(env, "last_applied", actions).to(device=dev, dtype=torch.float32)
+            a_alive = applied[alive]
             sat_sum += float((a_alive.abs().amax(dim=-1) >= 0.99).to(torch.float32).sum().item())
             sat_count += int(alive.sum().item())
             act_sq_integral += float((a_alive.square().sum(dim=-1) * dt).mean().item())
             if prev_act is not None:
-                diff = (actions - prev_act)[alive].norm(dim=-1)
+                diff = (applied - prev_act)[alive].norm(dim=-1)
                 smooth_sum += float(diff.sum().item())
                 smooth_count += int(alive.sum().item())
-            prev_act = actions.clone()
+            prev_act = applied.clone()
 
-            obs, rew, term, trunc, _ = env.step(actions)
             cohort.update(env)
             ep_ret = torch.where(alive, ep_ret + rew.to(torch.float32), ep_ret)
             ep_steps = torch.where(alive, ep_steps + 1, ep_steps)
@@ -338,6 +348,7 @@ def evaluate_policy_telemetry(
             "act_sq_integral": act_sq_integral,
             "ep_steps": ep_steps.detach().cpu().numpy().tolist(),
         },
+        rep=rep,
     )
     return {
         "success_rate": round(sr, 6),

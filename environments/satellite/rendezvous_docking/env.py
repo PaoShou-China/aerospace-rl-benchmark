@@ -235,7 +235,7 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         acc=self._accel(self.p,self.v,thrust)
         vn=self.v+acc*self.dt
         pn=self.p+vn*self.dt
-        fuel=thrust.norm(dim=-1)*self.dt/(self.isp*self.g0)
+        fuel=thrust.abs().sum(dim=-1)*self.dt/(self.isp*self.g0)
         self.v.copy_(torch.where(mask[:,None],vn,self.v))
         self.p.copy_(torch.where(mask[:,None],pn,self.p))
         self.fuel.add_(torch.where(mask,fuel,torch.zeros_like(fuel)))
@@ -315,22 +315,21 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
 
         dist=self.p.norm(dim=-1);speed=self.v.norm(dim=-1);f_norm=thrust.norm(dim=-1)
         # ---- hull collision ------------------------------------------------
-        # Port-plane model: the station body is a cylinder behind the docking
-        # port (origin) along the approach axis ``port_dir``. A point is inside
-        # the hull when it is behind the port plane (by more than the contact
-        # tolerance), still within the body length, and inside the radial
-        # extent. Both the chaser's centre and its docking nose are tested so a
-        # fast overshoot cannot tunnel through with its nose re-emerging on the
-        # far side. If this task declares no geometry, hull_collision is False.
+        # Fixed V-bar port-plane model: the docking port sits at the origin
+        # facing +y (LVLH along-track V-bar, deterministic and observable from
+        # [p, v]). The station hull extends behind the mating plane
+        # (al < -(nose + tol)) so approaching p = 0 inside pos_goal is safe,
+        # while overshooting behind the port into the station body triggers
+        # hull_collision.
         hull_collision = False
         if self._solid:
-            p_hat = self.p / self.p.norm(dim=-1, keepdim=True).clamp_min(1e-9)
-            nose = self.p - self._nose * p_hat  # docking face leads the centre
+            nose = self.p - self._nose * self.port_dir  # docking face toward port
 
             def _in_hull(q):
                 al = (q * self.port_dir).sum(-1)  # + = in front of the port
                 rad = (q - al[:, None] * self.port_dir).norm(dim=-1)
-                return ((al < -self._tol) & (al > -self._body_len)
+                return ((al < -(self._nose + self._tol))
+                        & (al > -(self._nose + self._body_len))
                         & (rad < self._body_r))
 
             hull_collision = _in_hull(self.p) | _in_hull(nose)
@@ -425,17 +424,18 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         z_v=1-2*u[:,3];r_v=torch.sqrt((1-z_v*z_v).clamp_min(0.))
         ang_v=2*math.pi*u[:,4]
         v_dir=torch.stack((r_v*ang_v.cos(),r_v*ang_v.sin(),z_v),-1)
+        # Fixed V-bar docking port axis (+y in LVLH): deterministic and
+        # Markovian in 6-D [p, v]; spawn in the forward hemisphere (p_y >= 0)
+        # so the chaser always approaches from in front of the docking port.
+        if self._solid:
+            p_dir = torch.stack((p_dir[:, 0], p_dir[:, 1].abs(), p_dir[:, 2]), -1)
+            vbar = torch.tensor([0.0, 1.0, 0.0], device=self.device, dtype=COMPUTE_DTYPE)
+            self.port_dir.copy_(torch.where(mask[:, None], vbar, self.port_dir))
         p0=p_dir*(self.init_range[0]+(self.init_range[1]-self.init_range[0])*u[:,2,None])
         v0=v_dir*(self.init_vmax*u[:,5,None])
         self.p.copy_(torch.where(mask[:,None],p0,self.p))
         self.v.copy_(torch.where(mask[:,None],v0,self.v))
         self.d0.copy_(torch.where(mask,p0.norm(dim=-1),self.d0))
-        # approach / port axis: the docking port faces the spawn direction, so
-        # the station body hangs behind the origin on the opposite side. This
-        # is what _step_core's port-plane hull test uses each episode.
-        if self._solid:
-            p_hat0 = p0 / p0.norm(dim=-1, keepdim=True).clamp_min(1e-9)
-            self.port_dir.copy_(torch.where(mask[:, None], p_hat0, self.port_dir))
         self.fuel.masked_fill_(mask,0)
         self.count.masked_fill_(mask,0)
         self.terminated.masked_fill_(mask,False);self.truncated.masked_fill_(mask,False)

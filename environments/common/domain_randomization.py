@@ -62,6 +62,31 @@ def realistic_ranges(base, *, cg=(0.9, 1.1)):
     return out
 
 
+def scale_dr_ranges(ranges, factor):
+    """Widen (or narrow) every ``(lo, hi)`` range by ``factor`` around its center.
+
+    Used by out-of-distribution evaluation tiers (e.g. ``T2_ood_mismatch`` with
+    ``dr_scale=1.5``). Non-negative intervals starting at ``0.0`` (such as
+    ``actuator_delay``) scale their upper bound directly; centered multiplicative
+    intervals scale symmetrically while clamping ``lo >= 0.05``.
+    """
+    if not ranges:
+        return {}
+    f = float(factor)
+    if f == 1.0:
+        return dict(ranges)
+    out = {}
+    for k, (lo, hi) in ranges.items():
+        lo_f, hi_f = float(lo), float(hi)
+        if lo_f == 0.0:
+            out[k] = (0.0, hi_f * f)
+        else:
+            mid = 0.5 * (lo_f + hi_f)
+            half = 0.5 * (hi_f - lo_f) * f
+            out[k] = (max(0.05, mid - half), mid + half)
+    return out
+
+
 def resolve_domain_randomize(spec, default):
     """Resolve the ``domain_randomize`` constructor argument.
 
@@ -71,7 +96,8 @@ def resolve_domain_randomize(spec, default):
       ``DEFAULT_DOMAIN_RANDOMIZE`` table (domain randomization ON).
     * ``False`` or ``{}`` -> disabled (nominal plant, benchmark contract).
     * ``dict`` -> use the caller's explicit ranges (merged over defaults so a
-      partial override only changes the named keys).
+      partial override only changes the named keys). A special ``"__scale__"``
+      key widens all default ranges by that factor (used by ``T2_ood_mismatch``).
 
     Returns the resolved range dict or ``None`` when disabled.
     """
@@ -81,9 +107,12 @@ def resolve_domain_randomize(spec, default):
     if spec is None or spec is True or spec == "default":
         return base or None
     if isinstance(spec, dict):
-        merged = dict(base)
-        merged.update(spec)
-        return merged
+        scale = spec.get("__scale__", None)
+        merged = scale_dr_ranges(base, scale) if scale is not None else dict(base)
+        for k, v in spec.items():
+            if k != "__scale__":
+                merged[k] = v
+        return merged or None
     raise TypeError(f"unsupported domain_randomize spec: {spec!r}")
 
 

@@ -65,7 +65,10 @@ def tier_env_kwargs(task: str, tier: str, env_cls: type | None = None) -> dict[s
     `domain_randomize` (for example, `quadx_track` or orbital tasks).
     """
     spec = get_tier_spec(tier)
-    kw: dict[str, Any] = {"domain_randomize": bool(spec["domain_randomize"])}
+    dr_on = bool(spec["domain_randomize"])
+    dr_scale = float(spec.get("dr_scale", 1.0))
+    dr_val: Any = {"__scale__": dr_scale} if (dr_on and dr_scale != 1.0) else dr_on
+    kw: dict[str, Any] = {"domain_randomize": dr_val}
     if task in AERO_REALISTIC_TASKS:
         kw["aero"] = str(spec["aero"])
 

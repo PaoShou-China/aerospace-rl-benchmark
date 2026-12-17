@@ -496,11 +496,16 @@ def run_training(
     if experiment_meta:
         cfg["experiment_meta"] = copy.deepcopy(experiment_meta)
     if hasattr(env, "physics_limits"):
+        rho_t = getattr(env, "residual_rho", None)
+        rho_val = rho_t.detach().cpu().tolist() if torch.is_tensor(rho_t) else rho_t
         cfg["residual"] = {
             "controller": getattr(env, "teacher_identity", None),
             "controller_design": getattr(env, "controller_design", {}),
             "variant": getattr(env, "variant", None),
             "authority": env.physics_limits(),
+            "residual_rho": rho_val,
+            "residual_squash": getattr(env, "residual_squash", "identity"),
+            "phase_gate": getattr(env, "phase_gate", None),
         }
     # Persist the contract before training, including interrupted runs.
     (out / "config.json").write_text(json.dumps(cfg, indent=2))

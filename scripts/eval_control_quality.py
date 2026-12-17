@@ -69,11 +69,16 @@ def _load_checkpoint_policy(task: str, env, ckpt_path: Path, cfg: dict):
             task, env, residual_cfg.get("variant"), design=residual_cfg.get("controller_design")
         )
         rho = residual_cfg.get("residual_rho", cfg.get("residual_rho", 0.05))
-        squash = residual_cfg.get("residual_squash", cfg.get("residual_squash", "tanh"))
+        squash = residual_cfg.get("residual_squash", cfg.get("residual_squash", "identity"))
+        gate = residual_cfg.get("phase_gate", cfg.get("phase_gate"))
+        if gate is not None:
+            rho_arg = {"channels": rho, "gate": gate}
+        else:
+            rho_arg = rho if isinstance(rho, (list, tuple, dict)) else float(rho)
         env = ResidualVecEnv(
             env,
             controller,
-            residual_rho=rho if isinstance(rho, (list, tuple)) else float(rho),
+            residual_rho=rho_arg,
             residual_squash=squash,
             task=task,
         )
@@ -118,8 +123,9 @@ def _eval_one_checkpoint(
         tb_dir = None
         try:
             env, policy, tb_dir = _load_checkpoint_policy(task, env, ckpt_path, cfg)
-            reset_fn = getattr(env, "reset_idx", None) if isinstance(env, ResidualVecEnv) else None
-            m = evaluate_policy_telemetry(task, env, policy, reset_fn=reset_fn)
+            # ResidualVecEnv.step() already resets both base_env and controller on done;
+            # never pass reset_fn=env.reset_idx (which would double-reset base_env).
+            m = evaluate_policy_telemetry(task, env, policy, reset_fn=None)
             m["eval_seed"] = int(es)
             per_eval.append(m)
         finally:

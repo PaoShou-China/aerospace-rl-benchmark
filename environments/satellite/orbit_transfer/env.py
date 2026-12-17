@@ -51,8 +51,11 @@ import math
 import torch
 from tensordict import TensorDict
 from environments.common.plant import TensorRandom
-from environments.common.dynamics import COMPUTE_DTYPE
 from algorithms.baselines.baselines import TransferGaussBaseline
+
+# Orbital states (r ~ 1e7 m, m ~ 100 kg, dm ~ 2.5e-6 kg/substep) require float64
+# to prevent float32 ULP underflow on propellant burn and spurious orbit drift.
+TRANSFER_DTYPE = torch.float64
 
 # 1 cm in the weighted radius objective, above sub-mm no-thrust drift so
 # zero-thrust episodes cannot trigger false R > 0 success from float rounding.
@@ -147,8 +150,8 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         self.clip_actions = 1.0
         # physical actuator bounds: normalized thrust direction; step() uses the
         # policy value directly (no scaling), so physical == policy space.
-        self.action_low = -torch.ones(self.num_actions, device=d, dtype=COMPUTE_DTYPE)
-        self.action_high = torch.ones(self.num_actions, device=d, dtype=COMPUTE_DTYPE)
+        self.action_low = -torch.ones(self.num_actions, device=d, dtype=TRANSFER_DTYPE)
+        self.action_high = torch.ones(self.num_actions, device=d, dtype=TRANSFER_DTYPE)
         # Reference observation_space bounds (declared only; values are
         # returned raw): [dt*max_steps, ra, ra, ra, vmax, vmax, vmax, m0]*1.1.
         self.ra_ref = self.sma0 * (1 + self.ecc0)
@@ -156,18 +159,18 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         self.vel_ref = math.sqrt(self.mu * (2 / self.rp_ref - 1 / self.sma0))
 
         # initialize buffers
-        self.action = torch.zeros((num_envs, self.num_actions), device=d, dtype=COMPUTE_DTYPE)
-        self.r = torch.zeros((num_envs, 3), device=d, dtype=COMPUTE_DTYPE)
+        self.action = torch.zeros((num_envs, self.num_actions), device=d, dtype=TRANSFER_DTYPE)
+        self.r = torch.zeros((num_envs, 3), device=d, dtype=TRANSFER_DTYPE)
         self.v = torch.zeros_like(self.r)
-        self.m = torch.full((num_envs,), self.mass0, device=d, dtype=COMPUTE_DTYPE)
-        self.ra0 = torch.zeros(num_envs, device=d, dtype=COMPUTE_DTYPE)
+        self.m = torch.full((num_envs,), self.mass0, device=d, dtype=TRANSFER_DTYPE)
+        self.ra0 = torch.zeros(num_envs, device=d, dtype=TRANSFER_DTYPE)
         self.rp0 = torch.zeros_like(self.ra0)
         self._phi = torch.zeros(
-            num_envs, device=d, dtype=COMPUTE_DTYPE
+            num_envs, device=d, dtype=TRANSFER_DTYPE
         )  # PBRS potential at the current state
-        self.reward = torch.zeros(num_envs, device=d, dtype=COMPUTE_DTYPE)
+        self.reward = torch.zeros(num_envs, device=d, dtype=TRANSFER_DTYPE)
         self.terminal_reward = torch.zeros(
-            num_envs, device=d, dtype=COMPUTE_DTYPE
+            num_envs, device=d, dtype=TRANSFER_DTYPE
         )  # terminal R, metrics only
         self.count = torch.zeros(num_envs, device=d, dtype=torch.long)
         self.terminated = torch.zeros(num_envs, device=d, dtype=torch.bool)
@@ -178,7 +181,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         self.rew_buf = torch.zeros(num_envs, device=d, dtype=torch.float32)
         self.reset_buf = torch.zeros(num_envs, device=d, dtype=torch.bool)
         self.episode_length_buf = torch.zeros(num_envs, device=d, dtype=torch.long)
-        self.returns = torch.zeros(num_envs, device=d, dtype=COMPUTE_DTYPE)
+        self.returns = torch.zeros(num_envs, device=d, dtype=TRANSFER_DTYPE)
         self.completed_returns = torch.zeros_like(self.returns)
         self.completed_episodes = torch.zeros_like(self.episode_length_buf)
         self.completed_successes = torch.zeros_like(self.episode_length_buf)
@@ -213,6 +216,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
 
     def _kepler_to_cartesian(self, mean_anomaly):
         """Perifocal -> GCRF state for the fixed (a,e,i,raan,argp) and given M."""
+        mean_anomaly = mean_anomaly.to(TRANSFER_DTYPE)
         e, a, mu = self.ecc0, self.sma0, self.mu
         E = mean_anomaly.clone()
         for _ in range(8):
@@ -237,7 +241,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
                     [sw * si, cw * si, ci],
                 ],
                 device=self.device,
-                dtype=COMPUTE_DTYPE,
+                dtype=TRANSFER_DTYPE,
             )
             self._rot_elements = elements
         rot = self._rot
@@ -282,7 +286,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
 
     def _observe(self, mask):
         """Refresh the internal observation buffer from elapsed time, r, v, m."""
-        t = self.count.to(COMPUTE_DTYPE) * self.dt
+        t = self.count.to(TRANSFER_DTYPE) * self.dt
         obs = torch.cat((t[:, None], self.r, self.v, self.m[:, None]), -1)
         if self._observation is None:
             self._observation = obs.clone()
@@ -340,7 +344,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
 
     def _step_core(self, actions):
         """Dynamics, reward and episode bookkeeping of one policy step."""
-        raw = actions.to(COMPUTE_DTYPE)
+        raw = actions.to(TRANSFER_DTYPE)
         rates = torch.where(torch.isfinite(raw), raw, 0.0).clamp(-self.clip_actions, self.clip_actions)
         self.action.copy_(rates)
         active = ~(self.terminated | self.truncated)
@@ -397,7 +401,7 @@ class LowThrustTransferEnv(BaseEnv, ResidualActionMixin):
         time_outs = torch.zeros_like(self.truncated)
         self._cache_terminal_observations()
         episode = (
-            (done & self.complete).to(COMPUTE_DTYPE).sum() / n_done,
+            (done & self.complete).to(TRANSFER_DTYPE).sum() / n_done,
             drp_km.sum() / n_done,
             dra_km.sum() / n_done,
             dm_kg.sum() / n_done,

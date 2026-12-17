@@ -66,7 +66,8 @@ LR_SCHEDULE = "fixed"
 LEARNING_RATE = 3e-4
 NUM_STEPS_PER_ENV = 64
 NUM_LEARNING_EPOCHS = 10
-ENTROPY_COEF = 0.0
+ENTROPY_COEF = 0.001
+GAMMA = 0.995
 VALUE_LOSS_COEF = 0.5
 # Wind disturbance (environments/common/disturbances.py): pure Dryden gusts
 # (zero-mean, 30% of the moderate preset). None = calm air (benchmark).
@@ -98,6 +99,7 @@ def main(**overrides):
         num_steps_per_env=NUM_STEPS_PER_ENV,
         num_learning_epochs=NUM_LEARNING_EPOCHS,
         entropy_coef=ENTROPY_COEF,
+        gamma=GAMMA,
         value_loss_coef=VALUE_LOSS_COEF,
         env_kwargs=WIND,
         bc_warmstart=BC_WARMSTART,

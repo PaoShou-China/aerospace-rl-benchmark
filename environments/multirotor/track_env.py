@@ -240,7 +240,8 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
     bounds_radius = BOUNDS_RADIUS
 
     def __init__(self, num_envs=64, backend="cpu", seed=7, residual=False,
-                 param_mismatch=None, domain_randomize=None, warmup_iterations=None):
+                 param_mismatch=None, domain_randomize=None, warmup_iterations=None,
+                 aero="legacy"):
         """Initialize the QuadX tracking environment.
 
         Construct the Genesis-backed quadrotor plant at 40 Hz agent / 120 Hz
@@ -264,7 +265,7 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         # same plant, rate-PID and solver guard as QuadX-Waypoints
         self.plant = TensorPlant(
             "quadx", num_envs, backend, seed, vel_clamp=(15.0, 30.0),
-            warmup_iterations=warmup_iterations,
+            warmup_iterations=warmup_iterations, aero=aero,
         )
         self.device = self.plant.device
         self.agent_hz = 40
@@ -351,7 +352,9 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
             "range_loss_steps",
             "occlusion_steps",
         )
-        self.completed_metrics = {k: torch.zeros((), device=d, dtype=COMPUTE_DTYPE) for k in keys}
+        self.completed_metrics = {
+            k: torch.zeros(num_envs, device=d, dtype=COMPUTE_DTYPE) for k in keys
+        }
 
         self._seed = seed
         self.extras = dict()
@@ -534,24 +537,34 @@ class QuadXTrackEnv(BaseEnv, ResidualActionMixin):
         # masked full-width sum would reorder these float reductions).
         if done_any:
             n = done.sum().clamp_min(1)
-            steps = self.count[done].to(COMPUTE_DTYPE).clamp_min(1)
-            self.completed_metrics["visible_fraction"] += (self.ep_visible[done] / steps).sum()
-            self.completed_metrics["lost_seconds"] += (self.ep_invisible[done] * self.dt).sum()
-            self.completed_metrics["max_dropout_seconds"] += self.ep_max_dropout[done].sum()
-            self.completed_metrics["track_error"] += (
-                self.ep_ref_err[done] / self.ep_visible_steps[done].clamp_min(1)
-            ).sum()
-            self.completed_metrics["flight_distance"] += self.ep_path[done].sum()
-            self.completed_metrics["collisions"] += (done & self.collision).to(COMPUTE_DTYPE).sum()
+            steps_all = self.count.to(COMPUTE_DTYPE).clamp_min(1)
+            vis_steps_all = self.ep_visible_steps.clamp_min(1)
+            self.completed_metrics["visible_fraction"] += torch.where(
+                done, self.ep_visible / steps_all, 0.0
+            )
+            self.completed_metrics["lost_seconds"] += torch.where(
+                done, self.ep_invisible * self.dt, 0.0
+            )
+            self.completed_metrics["max_dropout_seconds"] += torch.where(
+                done, self.ep_max_dropout, 0.0
+            )
+            self.completed_metrics["track_error"] += torch.where(
+                done, self.ep_ref_err / vis_steps_all, 0.0
+            )
+            self.completed_metrics["flight_distance"] += torch.where(done, self.ep_path, 0.0)
+            self.completed_metrics["collisions"] += (done & self.collision).to(COMPUTE_DTYPE)
             self.completed_metrics["out_of_bounds"] += (
-                (done & self.out_of_bounds).to(COMPUTE_DTYPE).sum()
-            )
+                done & self.out_of_bounds
+            ).to(COMPUTE_DTYPE)
             self.completed_metrics["timeouts"] += (
-                (done & self.truncated & ~self.complete).to(COMPUTE_DTYPE).sum()
+                done & self.truncated & ~self.complete
+            ).to(COMPUTE_DTYPE)
+            self.completed_metrics["fov_loss_steps"] += torch.where(done, self.ep_fov_loss, 0.0)
+            self.completed_metrics["range_loss_steps"] += torch.where(
+                done, self.ep_range_loss, 0.0
             )
-            self.completed_metrics["fov_loss_steps"] += self.ep_fov_loss[done].sum()
-            self.completed_metrics["range_loss_steps"] += self.ep_range_loss[done].sum()
-            self.completed_metrics["occlusion_steps"] += self.ep_occlusion[done].sum()
+            self.completed_metrics["occlusion_steps"] += torch.where(done, self.ep_occlusion, 0.0)
+            steps = self.count[done].to(COMPUTE_DTYPE).clamp_min(1)
             self.extras["episode"] = {
                 "success_rate": (done & self.complete).to(COMPUTE_DTYPE).sum() / n,
                 "visible_fraction": (self.ep_visible[done] / steps).mean(),

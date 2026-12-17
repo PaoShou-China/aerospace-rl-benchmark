@@ -726,11 +726,9 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         )
         if self.f9_real:
             self.complete.copy_(self.landing_metrics.ever_stable)
-        newly_success = (
-            self.landing_metrics.ever_stable & ~self._stable_start
-            if self.f9_real
-            else self.complete & ~self._complete_start
-        )
+        # Gate the one-time SUCCESS_BONUS on ever_stable_2s for both v1 and v2
+        # so reward aligns with the primary 2 s settled-landing metric.
+        newly_success = self.landing_metrics.ever_stable & ~self._stable_start
         shaping_cfg = self.reward_cfg
         fuel = None
         if self.f9_real:
@@ -784,8 +782,8 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
         for k, buf in self.reward_components.items():
             self.completed_metrics[f"rew_{k}"] += torch.where(done, buf, 0.0)
         if hasattr(self.plant, "fuel") and self.plant.fuel is not None:
-            total_fuel = float(self.plant.params.get("propellant_params", {}).get("total_fuel", 1.0))
-            fuel_frac = (self.plant.fuel.to(COMPUTE_DTYPE) / max(total_fuel, 1e-6)).clamp(0.0, 1.0)
+            # plant.fuel is already a dimensionless remaining-fuel fraction in [0, 1].
+            fuel_frac = self.plant.fuel.to(COMPUTE_DTYPE).clamp(0.0, 1.0)
             self.completed_metrics["fuel_remaining_frac"] += torch.where(done, fuel_frac, 0.0)
         # snapshot for the step return: reset_idx below clears terminated/truncated
         term_out, trunc_out = self.terminated.clone(), self.truncated.clone()
@@ -968,12 +966,8 @@ class RocketLandingEnv(BaseEnv, ResidualActionMixin):
             low, high = self.plant.params["propellant_params"]["initial_range"]
             sampled_fuel = (low + (high - low) * u[:, 12]) / self.plant.params["propellant_params"]["total_fuel"]
             self.plant.fuel.copy_(torch.where(mask, sampled_fuel, self.plant.fuel))
-        # Apply the reset fuel load to the tank links before the first warmup
-        # substep; otherwise that substep integrates the fully-fuelled URDF
-        # tank mass and inertia.  Keep the legacy published path bit-for-bit:
-        # it retains its historical one-substep startup transient.
-        if self.plant.realistic:
-            self.plant.sync_propellant_mass()
+        # Always apply the reset fuel load to tank links before warmup substep 1.
+        self.plant.sync_propellant_mass()
         self.obs_pad.masked_fill_(mask, 0)
         if self.measured_wind is not None:
             # A restarted lane must warm up with its new weather, before frame zero advances.

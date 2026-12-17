@@ -42,6 +42,7 @@ CLEAN = True  # wipe stale artifacts inside this algorithm's out_dir
 LR_SCHEDULE = "fixed"
 LEARNING_RATE = 3e-4
 ENTROPY_COEF = 0.01
+GAMMA = 0.995
 INIT_STD = 1.0
 NUM_STEPS_PER_ENV = 100
 NUM_LEARNING_EPOCHS = 5
@@ -73,6 +74,7 @@ def main(**overrides):
         lr_schedule=LR_SCHEDULE,
         learning_rate=LEARNING_RATE,
         entropy_coef=ENTROPY_COEF,
+        gamma=GAMMA,
         init_std=INIT_STD,
         num_steps_per_env=NUM_STEPS_PER_ENV,
         num_learning_epochs=NUM_LEARNING_EPOCHS,

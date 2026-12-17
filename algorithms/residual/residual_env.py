@@ -152,7 +152,7 @@ class ResidualVecEnv:
         variant=None,
         residual_limit=None,
         residual_rho=None,
-        residual_squash="tanh",
+        residual_squash="identity",
         task=None,
         controller_design=None,
         teacher_identity=None,

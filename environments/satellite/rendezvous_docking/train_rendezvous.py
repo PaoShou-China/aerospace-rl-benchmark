@@ -117,7 +117,8 @@ PPO_OVERRIDES = dict(
     gamma=0.999,
     lam=0.98,
     num_mini_batches=8,
-    entropy_coef=0.0,
+    entropy_coef=0.001,
+    learning_rate=3e-4,
     lr_cosine=True,
     learning_rate_end=3e-5,
 )

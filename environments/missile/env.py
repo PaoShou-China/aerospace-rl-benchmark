@@ -892,6 +892,23 @@ class MissileInterceptEnv(BaseEnv, ResidualActionMixin):
         """Return the current observation packed in a TensorDict under 'policy'."""
         return self._observations_from_buf()
 
+    def _cache_terminal_observations(self):
+        """Cache terminal observations through the missile seeker noise + lock mask."""
+        super()._cache_terminal_observations()
+        if self._sensor is not None:
+            done_mask = self.terminated | self.truncated
+            self._terminal_obs.copy_(
+                self._sensor.apply(
+                    self._observation.to(torch.float32),
+                    done_mask,
+                    seeker_slice=(23, 29),
+                    los_slice=(29, 32),
+                )
+            )
+        self._terminal_obs[:, 23:34].mul_(
+            self.seeker_lock[:, None].to(self._terminal_obs.dtype)
+        )
+
     def _update_observation(self):
         """Copy the float64 internal observation into the float32 obs_buf used downstream."""
         if self.obs_buf is None:

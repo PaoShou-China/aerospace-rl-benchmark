@@ -7,6 +7,7 @@ the matching runner/actor and returns a uniform ``policy(obs) -> action`` callab
 """
 from __future__ import annotations
 
+import copy
 import json
 import tempfile
 from pathlib import Path
@@ -54,7 +55,7 @@ def load_policy(
         from algorithms.train_utils import RslVecEnv
 
         _tb_dir = tempfile.TemporaryDirectory(prefix="eval_tb_")
-        runner = FlashSACRunner(RslVecEnv(env), cfg, log_dir=_tb_dir.name, device=dev)
+        runner = FlashSACRunner(RslVecEnv(env), copy.deepcopy(cfg), log_dir=_tb_dir.name, device=dev)
         runner.load(str(ckpt), map_location=dev)
         policy = runner.get_inference_policy(device=dev)
         performance_paths.append("flash_sac_eval")
@@ -65,7 +66,7 @@ def load_policy(
     from rsl_rl.runners import OnPolicyRunner
 
     _tb_dir = tempfile.TemporaryDirectory(prefix="eval_tb_")
-    runner = OnPolicyRunner(RslVecEnv(env), cfg, log_dir=_tb_dir.name, device=dev)
+    runner = OnPolicyRunner(RslVecEnv(env), copy.deepcopy(cfg), log_dir=_tb_dir.name, device=dev)
     runner.load(str(ckpt))
     actor = runner.alg.actor.eval()
     policy = actor

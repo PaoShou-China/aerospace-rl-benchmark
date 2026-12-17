@@ -446,8 +446,12 @@ class WindDisturbance:
         """
         self._step_count = getattr(self, "_step_count", 0) + 1
         if self.time_varying:
-            idx_refresh = None if env_ids is None else self._index(env_ids)
-            self._refresh_filters(airspeed, altitude, idx=idx_refresh)
+            self._elapsed = getattr(self, "_elapsed", 0.0) + self.dt
+            interval = getattr(self, "_update_interval", 0.0)
+            if self._step_count == 1 or self._elapsed >= interval:
+                idx_refresh = None if env_ids is None else self._index(env_ids)
+                self._refresh_filters(airspeed, altitude, idx=idx_refresh)
+                self._elapsed = 0.0
         if env_ids is None:
             sel = torch.ones(self.num_envs, dtype=torch.bool, device=self.device)
             g = self._gauss(sel)  # (N, 3)

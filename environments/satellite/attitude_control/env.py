@@ -99,17 +99,19 @@ def quat_slerp(q0,q1,t):
 
 
 # Cluster geometries: gimbal axes g (fixed, unit), rows aligned per CMG.
-# 4: pyramid, one gimbal per bus face, skew 54.7356 deg = arctan(sqrt 2);
-# 6: orthogonal cluster, one CMG per bus face, full rank at theta=0.
+# 4: Wie (2008) 4-CMG pyramid, gimbal axes tilted at skew beta = 54.7356 deg =
+#    arctan(sqrt 2) (pyramid face normals), reference rotor axes in xy-plane
+#    so Sum r_i(0) = 0 natively with full-rank Jacobian at theta = 0.
+# 6: orthogonal cluster, one CMG per bus face, full rank at theta = 0.
 _PYRAMID_SKEW=math.radians(54.7356)
+_SB,_CB=math.sin(_PYRAMID_SKEW),math.cos(_PYRAMID_SKEW)
 _CMG_GIMBAL_AXES={
-    4:torch.tensor([[0.,1.,0.],[-1.,0.,0.],[0.,-1.,0.],[1.,0.,0.]]),
+    4:torch.tensor([[_SB,0.,_CB],[0.,_SB,_CB],[-_SB,0.,_CB],[0.,-_SB,_CB]]),
     6:torch.tensor([[0.,1.,0.],[0.,0.,1.],[0.,0.,1.],[1.,0.,0.],[1.,0.,0.],[0.,1.,0.]])}
 
 def _rotor_axes_ref(num_cmgs):
     if num_cmgs==4:
-        sb,cb=math.sin(_PYRAMID_SKEW),math.cos(_PYRAMID_SKEW)
-        return torch.tensor([[sb,0.,cb],[0.,sb,cb],[-sb,0.,cb],[0.,-sb,cb]])
+        return torch.tensor([[0.,1.,0.],[-1.,0.,0.],[0.,-1.,0.],[1.,0.,0.]])
     return torch.tensor([[0.,0.,1.],[0.,1.,0.],[1.,0.,0.],[0.,0.,1.],[0.,1.,0.],[1.,0.,0.]])
 
 
@@ -132,7 +134,7 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
     quaternion wxyz (4), 3-vector attitude error via the quaternion log
     map (3), body angular velocity (3), gimbal sin/cos (2*num_cmgs), gimbal
     rates (num_cmgs), normalized manipulability metric (1), and a min-norm
-    unit-torque allocation direction (3). Actions are per-CMG gimbal-rate
+    unit-torque allocation direction (num_cmgs). Actions are per-CMG gimbal-rate
     commands scaled from [-1, 1] to [-3, 3] rad/s. Success terminates
     immediately with settle bonus when |att_err| < 0.05 rad and |omega| <
     0.02 rad/s; failure when |omega| > 10 rad/s; truncation at 1200 steps.
@@ -252,22 +254,11 @@ class SatelliteAttitudeEnv(BaseEnv, ResidualActionMixin):
         self.gimbal_axes=_CMG_GIMBAL_AXES[num_cmgs].to(device=d,dtype=COMPUTE_DTYPE)
         self.rotor_axes_ref=_rotor_axes_ref(num_cmgs).to(device=d,dtype=COMPUTE_DTYPE)
         self.g_cross_r0=torch.linalg.cross(self.gimbal_axes,self.rotor_axes_ref,dim=-1)
-        # Momentum-neutral reset home (2026-10-20 bug fix): the previous reset
-        # parked gimbals at theta0~0, where the pyramid has NET rotor momentum
-        # Sum r_i(0) = [0,0,4cos(54.7356deg)] (|H0| = h_dyn*2.309 = 46.2 for the
-        # 4-CMG). That momentum is exactly conserved (probe-verified to 4e-10),
-        # so the bus could rest at the target attitude only if the gimbals ended
-        # on Sum r_i(theta) = R(target)^T Sum r_i(0) -- unreachable for ~20% of
-        # random targets (206/256 seed-99 inits feasible => hard 80.5% success
-        # ceiling) and the cause of the capture-then-drift failure of every
-        # controller. A quiescent spacecraft carries ~zero stored momentum:
-        # park the gimbals where Sum r_i = 0 exactly -- 4-CMG (pi,0,pi,0):
-        # -r1(0)+r2(0)-r3(0)+r4(0) = 0; 6-CMG (pi,pi,pi,0,0,0): the second
-        # triplet of axes duplicates the first, so antipodal pairing cancels.
+        # Momentum-neutral reset home:
+        # 4-CMG Wie pyramid has Sum r_i(0) = 0 natively at theta = (0,0,0,0);
+        # 6-CMG orthogonal cluster uses (pi,pi,pi,0,0,0) for antipodal cancellation.
         self.gimbal_home=torch.zeros(self.num_gimbals,device=d,dtype=COMPUTE_DTYPE)
-        if num_cmgs==4:
-            self.gimbal_home[0]=math.pi;self.gimbal_home[2]=math.pi
-        elif num_cmgs==6:
+        if num_cmgs==6:
             self.gimbal_home[:3]=math.pi
 
         # initialize buffers

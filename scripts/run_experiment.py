@@ -122,11 +122,11 @@ def _train_one(job, attempts=3):
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
 
-    # BC 初始化：bc_ppo 复用同 task+seed 的共享 BC checkpoint
+    # BC 初始化：bc_ppo / bc_ppo_stable 复用同 task+seed 的共享 BC checkpoint
     bc_dir = OUT_ROOT / task / "bc_shared" / f"seed_{seed}"
     ckpt = bc_dir / "bc_checkpoint.pt"
     bc_src = "None"
-    if method == "bc_ppo":
+    if method in ("bc_ppo", "bc_ppo_stable"):
         from algorithms.warmstart.bc_warmstart import BC_DEFAULTS, bc_recipe_matches
 
         recipe = _bc_recipe(task)
@@ -226,7 +226,15 @@ def _runner_template(task, method, seed, out, bc_src):
         "    'performance': True,",
         "}",
     ]
-    if method == "residual_ppo":
+    if method == "bc_ppo_stable":
+        # 稳定化 BC->PPO：冻结 BC 观测归一化 + KL 锚定 BC 策略 + 前 10 次更新冻结 actor 预热 critic
+        lines += [
+            "overrides['freeze_obs_norm'] = True",
+            "overrides['kl_anchor_coef'] = 0.05",
+            "overrides['bc_anchor'] = {'coef': 0.05}",
+            "overrides['actor_freeze_updates'] = 10",
+        ]
+    elif method == "residual_ppo":
         # 残差方法：外包基线控制器，actor 输出层零初始化（未训练时残差恒为 0）
         lines += [
             "from algorithms.baselines.baselines import build_baseline",
@@ -234,7 +242,7 @@ def _runner_template(task, method, seed, out, bc_src):
             "",
             "def _wrap(env, _task=%r):" % task,
             "    return ResidualVecEnv(env, build_baseline(_task, env, None),",
-            "                         residual_rho=%g, task=_task)" % RESIDUAL_RHO,
+            "                         residual_rho=%g, residual_squash='identity', task=_task)" % RESIDUAL_RHO,
             "",
             "overrides['env_wrapper'] = _wrap",
             "overrides['runner_init_hook'] = zero_init_policy_output",

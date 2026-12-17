@@ -55,23 +55,15 @@ LR_SCHEDULE = "fixed"
 LEARNING_RATE = 3e-4
 NUM_STEPS_PER_ENV = 64
 NUM_LEARNING_EPOCHS = 10
-ENTROPY_COEF = 0.0
+ENTROPY_COEF = 0.001
+GAMMA = 0.995
 VALUE_LOSS_COEF = 0.5
 # Wind disturbance (environments/common/disturbances.py): pure Dryden gusts
 # (zero-mean, 30% of the moderate preset). None = calm air (benchmark).
 WIND = dict(steady_wind=None, dryden=0.3, severity="moderate", aero="realistic")
 
-# BC warm start (algorithms/warmstart/bc_warmstart.py): pretrain the actor/critic on the
-# env's ``conventional_controller`` before PPO. None = off.
-# 2026-11-03: the teacher is unified with the evaluated default baseline --
-# the env class attribute still names QuadplaneHybridBaseline (26.6%
-# standalone), so this entry re-points it at QuadplaneSE3PusherBaseline
-# (87.5% / 89.1% over the 3-seed protocol), the same controller the
-# residual-RL base uses. This changes ONLY the BC expert; the env itself,
-# its reward and the benchmark are untouched.
-from algorithms.baselines.variants_quadplane import QuadplaneSE3PusherBaseline  # noqa: E402
-
-QuadplaneWaypointsEnv.conventional_controller = QuadplaneSE3PusherBaseline
+# BC warm start: QuadplaneWaypointsEnv.conventional_controller already points
+# to QuadplaneSE3PusherBaseline directly on the class (no import-time mutation).
 
 # steps=None records one full episode (env.max_steps = 1200) instead of the
 # shared 512-step default: the expert needs the whole 30 s to fly the four
@@ -95,6 +87,7 @@ def main(**overrides):
         num_steps_per_env=NUM_STEPS_PER_ENV,
         num_learning_epochs=NUM_LEARNING_EPOCHS,
         entropy_coef=ENTROPY_COEF,
+        gamma=GAMMA,
         value_loss_coef=VALUE_LOSS_COEF,
         env_kwargs=WIND,
         bc_warmstart=BC_WARMSTART,
