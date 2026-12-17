@@ -60,8 +60,8 @@ class KLAnchorPPO(PPO):
         saved["bc_anchor_calls"] = int(self._anchor_calls)
         return saved
 
-    def load(self, loaded_dict: dict, load_optimizer: bool = True):
-        infos = super().load(loaded_dict, load_optimizer=load_optimizer)
+    def load(self, loaded_dict: dict, *args, **kwargs):
+        infos = super().load(loaded_dict, *args, **kwargs)
         if "bc_anchor_state_dict" in loaded_dict:
             self.bc_anchor = copy.deepcopy(self.actor).eval()
             self.bc_anchor.load_state_dict(loaded_dict["bc_anchor_state_dict"])
