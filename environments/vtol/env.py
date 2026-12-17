@@ -53,8 +53,9 @@ from environments.common.plant import TensorPlant
 from environments.common.dynamics import COMPUTE_DTYPE, inverse_rotate
 from algorithms.baselines.variants_quadplane import QuadplaneSE3PusherBaseline
 from environments.common.residual import ResidualActionMixin
-from environments.common.base_env import BaseEnv
+from environments.common.waypoints import WaypointEnv, init_waypoint_metrics
 from environments.common.domain_randomization import (
+    realistic_ranges,
     apply_static_perturbation,
     apply_staged_domain_randomization,
     stage_domain_randomization,
@@ -78,7 +79,7 @@ EPISODE_KEYS = (
 )
 
 
-class QuadplaneWaypointsEnv(BaseEnv, ResidualActionMixin):
+class QuadplaneWaypointsEnv(WaypointEnv, ResidualActionMixin):
     """Quadplane VTOL waypoint-following RL environment.
 
     Task objective: reach a sequence of 4 waypoints sampled in a 40-75 m
@@ -265,12 +266,7 @@ class QuadplaneWaypointsEnv(BaseEnv, ResidualActionMixin):
         self.completed_returns = torch.zeros_like(self.returns)
         self.completed_episodes = torch.zeros_like(self.episode_length_buf)
         self.completed_successes = torch.zeros_like(self.episode_length_buf)
-        self.completed_metrics = {
-            "waypoints_reached": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
-            "crashes": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
-            "out_of_bounds": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
-            "timeouts": torch.zeros((), device=self.device, dtype=COMPUTE_DTYPE),
-        }
+        self.completed_metrics = init_waypoint_metrics(self)
         self._seed = seed
         self.extras = dict()
         self.cfg = dict(self.task_cfg)
@@ -282,27 +278,7 @@ class QuadplaneWaypointsEnv(BaseEnv, ResidualActionMixin):
         self._dr_counter = 0
         default_dr = self.DEFAULT_DOMAIN_RANDOMIZE
         if self.plant.realistic:
-            default_dr = dict(default_dr)
-            default_dr.update(
-                {
-                    "sensor": (0.8, 1.2),
-                    "cg": (0.9, 1.1),
-                    "cg_y": (0.9, 1.1),
-                    "cg_z": (0.9, 1.1),
-                    "inertia": (0.9, 1.1),
-                    "inertia_x": (0.9, 1.1),
-                    "inertia_y": (0.9, 1.1),
-                    "inertia_z": (0.9, 1.1),
-                    "cl_alpha": (0.92, 1.08),
-                    "cd0": (0.85, 1.15),
-                    "stall": (0.90, 1.10),
-                    "oswald": (0.95, 1.05),
-                    "actuator_deadband": (0.50, 2.0),
-                    "actuator_backlash": (0.50, 2.0),
-                    "actuator_asymmetry": (0.70, 1.30),
-                    "actuator_delay": (0.0, 2.0),
-                }
-            )
+            default_dr = realistic_ranges(default_dr)
         self._domain_randomize = resolve_domain_randomize(domain_randomize, default_dr)
         self.cfg["domain_randomize"] = (
             dict(self._domain_randomize) if self._domain_randomize else None
@@ -471,29 +447,6 @@ class QuadplaneWaypointsEnv(BaseEnv, ResidualActionMixin):
         time_outs = self.truncated & ~self.terminated & ~self.complete
         self._cache_terminal_observations()
         return term_out, trunc_out, done, time_outs
-
-    def _episode_stats(self, done):
-        """Episode summary rates over the finishing replicas (``done`` non-empty).
-
-        Masked sums equal the boolean-indexed sums exactly (integer counts in
-        float32), without the data-dependent shapes of indexing.
-        """
-        n = done.sum().clamp_min(1)
-        crashes = done & self.collision
-        oob = done & self.out_of_bounds
-        timeouts = done & self.truncated & ~self.complete
-        reached = torch.where(done, self.target_index, 0).to(COMPUTE_DTYPE).sum()
-        self.completed_metrics["waypoints_reached"] += reached
-        self.completed_metrics["crashes"] += crashes.to(COMPUTE_DTYPE).sum()
-        self.completed_metrics["out_of_bounds"] += oob.to(COMPUTE_DTYPE).sum()
-        self.completed_metrics["timeouts"] += timeouts.to(COMPUTE_DTYPE).sum()
-        return (
-            (done & self.complete).to(COMPUTE_DTYPE).sum() / n,
-            reached / n,
-            crashes.to(COMPUTE_DTYPE).sum() / n,
-            oob.to(COMPUTE_DTYPE).sum() / n,
-            timeouts.to(COMPUTE_DTYPE).sum() / n,
-        )
 
     def get_observations(self):
         """Return the current observation packed in a TensorDict under 'policy'."""

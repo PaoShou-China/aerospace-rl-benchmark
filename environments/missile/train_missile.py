@@ -56,29 +56,9 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parents[2]  # repo root
 sys.path.insert(0, str(_ROOT))  # exposes environments.* and algorithms.*
 
-# Zero-init the final linear head of MLPModel so the initial policy is exactly
-# do-nothing (zero body-rate commands).  See train_rocket.py for the full
-# rationale; here do-nothing additionally rides the fire-control lead aim
-# (straight-line collision course).
-import torch.nn as nn  # noqa: E402
-from rsl_rl.models import MLPModel as _MLPModel  # noqa: E402
-
-_mlp_init_orig = _MLPModel.__init__
-
-
-def _mlp_init_zero_last(self, *args, **kwargs):
-    _mlp_init_orig(self, *args, **kwargs)
-    last = None
-    for m in self.modules():
-        if isinstance(m, nn.Linear):
-            last = m
-    if last is not None:
-        nn.init.zeros_(last.weight)
-        nn.init.zeros_(last.bias)
-
-
-_MLPModel.__init__ = _mlp_init_zero_last
-
+# Scoped zero-init via runner_init_hook=zero_init_actor_critic_output in main()
+# (replaces the legacy global MLPModel.__init__ monkey-patch).
+from algorithms.common.rollout_utils import zero_init_actor_critic_output  # noqa: E402
 from algorithms.train_utils import run_training  # noqa: E402
 from environments.missile import MissileInterceptEnv  # noqa: E402
 
@@ -148,6 +128,7 @@ def main(**overrides):
         clip_param=0.2,
         value_loss_coef=1.0,
         desired_kl=0.01,
+        runner_init_hook=zero_init_actor_critic_output,
     )
     kwargs.update(overrides)
     run_training(TASK, MissileInterceptEnv, **kwargs)

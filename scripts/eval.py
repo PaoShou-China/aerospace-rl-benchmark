@@ -22,35 +22,10 @@ _ROOT = Path(__file__).resolve().parents[1]  # repo root
 sys.path.insert(0, str(_ROOT))  # exposes environments.* and algorithms.*
 
 import torch  # noqa: E402
-from scripts.first_episode import FirstEpisodes  # noqa: E402
+from scripts.eval_common import ENVS, run_deterministic_eval  # noqa: E402
 
 from algorithms.train_utils import RslVecEnv  # noqa: E402
 from rsl_rl.runners import OnPolicyRunner  # noqa: E402
-
-from environments.multirotor import QuadXWaypointsEnv, QuadXTrackEnv  # noqa: E402
-from environments.fixedwing import FixedwingWaypointsEnv  # noqa: E402
-from environments.rocket import RocketLandingEnv  # noqa: E402
-from environments.missile import MissileInterceptEnv  # noqa: E402
-from environments.vtol.env import QuadplaneWaypointsEnv  # noqa: E402
-from environments.satellite.attitude_control import SatelliteAttitudeEnv  # noqa: E402
-from environments.satellite.orbit_transfer import LowThrustTransferEnv  # noqa: E402
-from environments.satellite.rendezvous_docking import (  # noqa: E402
-    SpaceDockingEnv,
-    SpaceRendezvousEnv,
-)
-
-ENVS = {
-    "quadx": QuadXWaypointsEnv,
-    "quadx_track": QuadXTrackEnv,
-    "fixedwing": FixedwingWaypointsEnv,
-    "rocket": RocketLandingEnv,
-    "missile": MissileInterceptEnv,
-    "quadplane": QuadplaneWaypointsEnv,
-    "satellite": SatelliteAttitudeEnv,
-    "transfer": LowThrustTransferEnv,
-    "docking": SpaceDockingEnv,
-    "rendezvous": SpaceRendezvousEnv,
-}
 
 
 def _eval_wrapper(cfg, vehicle):
@@ -188,46 +163,24 @@ def main():
         if torch.device(env.device).type == "cuda" and type(env) in ENVS.values():
             performance_paths += enable_environment(env, compile_step=False, compile_aerodynamics=False)
 
-    cohort = FirstEpisodes(env)
-    obs = env.get_observations()
     setup_seconds = time.perf_counter() - _setup_t0
-    start = time.perf_counter()
-    steps = 0
-    with torch.no_grad():
-        while steps < args.max_steps:
-            actions = policy(obs)
-            obs, _, _, _, _ = env.step(actions)
-            steps += 1
-            cohort.update(env)
-            # Completion is checked every 32 steps: the per-step stats above
-            # stay device-side, and bool(seen.all()) is the only host sync.
-            if steps % 32 == 0 and cohort.finished():
-                break
-    wall = time.perf_counter() - start
+    eval_res = run_deterministic_eval(env, policy, max_steps=args.max_steps)
 
     report = {
         "task": args.vehicle,
         "checkpoint": str(ckpt),
-        "env_steps": steps,
         "num_envs": args.num_envs,
         "env_kwargs": env_kwargs,
         "quick": bool(args.quick),
         "setup_seconds": setup_seconds,
-        "eval_wall_seconds": wall,
         "performance_paths": performance_paths,
     }
     if cfg.get("experiment_meta"):
         report["experiment_meta"] = cfg["experiment_meta"]
     if hasattr(env, "stats_snapshot"):
         report["gain_schedule_stats"] = env.stats_snapshot()
-    report.update(cohort.report())
+    report.update(eval_res)
     report["benchmark"] = env.cfg.get("benchmark")
-    # per-first-episode mean task metrics (touch quality etc.), from the cohort
-    n = max(report["episodes_finished"], 1)
-    report["task_metrics"] = {k: v / n for k, v in report["metric_counts"].items()}
-    # global counters (quadx/fixedwing) cover every episode in the window
-    m = max(report["episodes_completed_total"], 1)
-    report["task_metrics"].update({k: v / m for k, v in report["global_metric_counts"].items()})
     print(json.dumps(report, indent=2), flush=True)
     (out / args.report_name).write_text(json.dumps(report, indent=2))
     env.close()

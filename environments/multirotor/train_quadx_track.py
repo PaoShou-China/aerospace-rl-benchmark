@@ -30,9 +30,9 @@ from environments.multirotor import QuadXTrackEnv  # noqa: E402
 TASK = "quadx_track"
 ALGORITHM = "ppo"
 NUM_ENVS = 1024
-# Shared vectorized-step budget: 500 updates x 100 steps x 1024 envs
-# (51.2M transitions) per the 2026-11-03 5-seed protocol.
-TRAIN_ENV_STEPS = 100_000
+# Unified explicit UPDATES budget (matching all other 9 train_*.py entries):
+# 500 updates x 100 steps x 1024 envs = 51.2M transitions.
+UPDATES = 500
 SEED = 7
 BACKEND = "gpu"  # 'gpu' | 'cpu'
 RESUME = False
@@ -53,8 +53,6 @@ WIND = None
 # default would only cover 43% of the expert trajectory.
 BC_WARMSTART = dict(steps=None, epochs=100, batch_size=8192, lr=1e-3, fit_critic=True)
 
-# PPO performs NUM_STEPS_PER_ENV vectorized steps per update.
-UPDATES = TRAIN_ENV_STEPS // NUM_STEPS_PER_ENV
 OUT_DIR = _ROOT / "results" / TASK / ALGORITHM
 
 

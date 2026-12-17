@@ -21,36 +21,13 @@ import torch
 _ROOT = Path(__file__).resolve().parents[2]  # repo root
 sys.path.insert(0, str(_ROOT))  # exposes environments.* and algorithms.*
 
+from algorithms.common.rollout_utils import zero_init_actor_critic_output  # noqa: E402
 from algorithms.train_utils import run_training  # noqa: E402
 from environments.rocket import RocketLandingEnv  # noqa: E402
 
-# Zero-init the last linear layer of every MLPModel (actor mean head and critic
-# head) so the initial policy is exactly do-nothing: ignition cmd 0.5 (raw 0 ->
-# [0,1] box midpoint, at the 0.5 relight threshold so the engine stays off on
-# the mean action), throttle 0.5, zero fins and gimbal. Measured 2026-10-20 on
-# the previous staged task: the default kaiming-style init gives initial mean
-# actions ~N(0, 0.6) per dim, which ignited immediately and tumbled the
-# booster; zero-init is the standard do-nothing policy start. With the
-# upstream [0,1] ignition box, exploration still fires on ~50% of sampled
-# steps (raw > 0), exactly like upstream's own exploration regime.
-import torch.nn as nn  # noqa: E402
-from rsl_rl.models import MLPModel as _MLPModel  # noqa: E402
-
-_mlp_init_orig = _MLPModel.__init__
-
-
-def _mlp_init_zero_last(self, *args, **kwargs):
-    _mlp_init_orig(self, *args, **kwargs)
-    last = None
-    for m in self.modules():
-        if isinstance(m, nn.Linear):
-            last = m
-    if last is not None:
-        nn.init.zeros_(last.weight)
-        nn.init.zeros_(last.bias)
-
-
-_MLPModel.__init__ = _mlp_init_zero_last
+# Scoped zero-init via runner_init_hook=zero_init_actor_critic_output in main()
+# (replaces the legacy global MLPModel.__init__ monkey-patch so importing this
+# module has zero side effects on other tasks).
 
 TASK = "rocket"
 NUM_ENVS = 1024
@@ -173,6 +150,7 @@ def main(**overrides):
         desired_kl=0.01,
         env_kwargs=env_kwargs,
         bc_warmstart=BC_WARMSTART,
+        runner_init_hook=zero_init_actor_critic_output,
     )
     kwargs.update(overrides)
     run_training(TASK, RocketLandingEnv, **kwargs)
