@@ -1,27 +1,27 @@
-# AerospaceRL Unified Framework API
+# AerospaceRL GPU-Native Framework API
 
-This document summarizes the canonical entry points for external researchers, RL libraries, and reproducibility audits.
+AerospaceRL is designed for **zero-CPU-copy GPU-resident vectorized RL** using the `rsl-rl` `VecEnv` / `TensorDict` contract (no Gymnasium CPU/NumPy overhead).
 
-## 1. Unified Environment Factory (`environments.make`)
+## 1. Unified GPU Environment Factory (`environments.make`)
 
 ```python
-from environments import list_tasks, make, register_gym_envs
+from environments import list_tasks, make
 
 print(list_tasks())
 # ['docking', 'fixedwing', 'missile', 'quadplane', 'quadx',
 #  'quadx_track', 'rendezvous', 'rocket', 'satellite', 'transfer']
 
-# Native GPU-batched TensorDict environment with standardized difficulty tier:
+# GPU-native 5-tuple TensorDict env (defaults: num_envs=1024, backend='gpu'):
 env = make("rocket", num_envs=1024, backend="gpu", seed=11, tier="T1")
 
-# Bounded Residual RL wrapper around the task's observation-isolated GNC baseline:
-res_env = make("docking", num_envs=256, backend="gpu", seed=11, residual_wrapper=True, residual_rho=0.05)
+# Direct RSL-RL VecEnv wrapper (obs, rew, done, extras — 100% on GPU):
+rsl_env = make("satellite", num_envs=1024, backend="gpu", seed=11, as_rsl=True)
 
-# Gymnasium-compatible vector environment (for SB3 / CleanRL / TorchRL):
-gym_env = make("satellite", num_envs=64, backend="cpu", seed=7, as_gym=True)
+# Bounded Residual RL around observation-isolated classical GNC (100% on GPU):
+res_env = make("docking", num_envs=1024, backend="gpu", seed=11, residual_wrapper=True, residual_rho=0.05, as_rsl=True)
 ```
 
-## 2. Unified Policy Loading & 4-Axis Evaluation
+## 2. Unified Policy Loading & 4-Axis GPU Evaluation
 
 ```python
 from algorithms.common import load_policy, MetricLogger, collect_repro_metadata
@@ -40,7 +40,7 @@ report = run_deterministic_eval(env, policy, max_steps=20000)
 python scripts/aggregate_report.py --root results/5seed
 python scripts/aggregate_report.py --root results/5seed --latex
 
-# Deterministic cross-commit physics/contract regression check:
-python -m scripts.check_environments results/checks/ref --tasks satellite transfer docking rendezvous
-python -m scripts.check_environments results/checks/new --reference results/checks/ref --tasks satellite transfer docking rendezvous
+# Deterministic cross-commit regression check (GPU default):
+python -m scripts.check_environments results/checks/ref --tasks satellite transfer docking rendezvous --backend gpu
+python -m scripts.check_environments results/checks/new --reference results/checks/ref --tasks satellite transfer docking rendezvous --backend gpu
 ```

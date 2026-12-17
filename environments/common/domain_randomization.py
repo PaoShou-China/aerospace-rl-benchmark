@@ -110,17 +110,18 @@ def parse_perturbation_spec(spec):
 
 
 def sample_scales(spec, num_envs, device, seed, base_counter=0):
-    """Sample one uniform scale factor per (replica, param) for one episode.
+    """Sample one uniform scale factor per (replica, param) directly on ``device``.
 
-    Returns a dict ``{name: tensor(num_envs,)}`` of scale factors in the
-    declared [low, high] range.  Deterministic given (seed, counter).
+    Generating directly on the target device avoids up to ~18 per-reset CPU->GPU
+    transfers when realistic domain randomization is enabled.
     """
     scales = {}
-    g = torch.Generator(device="cpu")
+    dev = torch.device(device)
+    g = torch.Generator(device=dev)
     for i, (name, (lo, hi)) in enumerate(spec.items()):
         g.manual_seed(int(seed) * 1000003 + base_counter * 97 + i)
-        u = torch.rand(num_envs, generator=g, device="cpu")
-        scales[name] = (lo + (hi - lo) * u).to(COMPUTE_DTYPE).to(device)
+        u = torch.rand(num_envs, generator=g, device=dev, dtype=COMPUTE_DTYPE)
+        scales[name] = lo + (hi - lo) * u
     return scales
 
 

@@ -32,13 +32,14 @@ def probe_task(task: str, *, num_envs: int, steps: int, backend: str, seed: int)
     """Run a fixed-seed deterministic rollout and return numpy trajectory arrays."""
     torch.manual_seed(seed)
     env = make(task, num_envs=num_envs, backend=backend, seed=seed)
-    gen = torch.Generator(device="cpu").manual_seed(seed + 17)
+    dev = torch.device(env.device)
+    gen = torch.Generator(device=dev).manual_seed(seed + 17)
     obs0 = env.get_observations()["policy"].detach().cpu().numpy().copy()
     obs_list, rew_list, term_list, trunc_list, to_list = [obs0], [], [], [], []
 
     with torch.no_grad():
         for _ in range(steps):
-            act = (2.0 * torch.rand((num_envs, env.num_actions), generator=gen) - 1.0).to(env.device)
+            act = 2.0 * torch.rand((num_envs, env.num_actions), generator=gen, device=dev) - 1.0
             obs, rew, term, trunc, extras = env.step(act)
             obs_list.append(obs["policy"].detach().cpu().numpy().copy())
             rew_list.append(rew.detach().cpu().numpy().copy())
@@ -66,7 +67,7 @@ def main() -> None:
     ap.add_argument("--tasks", nargs="*", default=list(SPACECRAFT_TASKS), choices=sorted(ENV_REGISTRY))
     ap.add_argument("--num-envs", type=int, default=16)
     ap.add_argument("--steps", type=int, default=20)
-    ap.add_argument("--backend", choices=("cpu", "gpu"), default="cpu")
+    ap.add_argument("--backend", choices=("cpu", "gpu"), default="gpu")
     ap.add_argument("--seed", type=int, default=733)
     ap.add_argument("--atol", type=float, default=1e-6)
     args = ap.parse_args()

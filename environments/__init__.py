@@ -53,7 +53,6 @@ __all__ = [
     "Box",
     "make",
     "list_tasks",
-    "register_gym_envs",
     "ENV_REGISTRY",
     "QuadXWaypointsEnv",
     "QuadXTrackEnv",
@@ -81,25 +80,26 @@ def list_tasks() -> list[str]:
 
 def make(
     task,
-    num_envs=64,
-    backend="cpu",
+    num_envs=1024,
+    backend="gpu",
     seed=7,
     *,
     tier=None,
     residual_wrapper=False,
     residual_rho=0.05,
     baseline_variant=None,
-    as_gym=False,
+    as_rsl=False,
     **kwargs,
 ):
-    """Construct a registered AerospaceRL task environment.
+    """Construct a registered GPU-native AerospaceRL task environment.
 
     Parameters
     ----------
     task : str
         One of the keys in :data:`ENV_REGISTRY`.
     num_envs, backend, seed
-        Shared constructor prefix accepted by every environment.
+        Shared constructor prefix accepted by every environment (defaults to
+        GPU-native batched execution: ``num_envs=1024, backend='gpu'``).
     tier : str | None
         Optional difficulty tier preset: ``'T0'``/``'T0_nominal'``,
         ``'T1'``/``'T1_realistic_dr'``, or ``'T2'``/``'T2_ood_mismatch'``.
@@ -111,9 +111,9 @@ def make(
         Normalized residual authority when ``residual_wrapper=True``.
     baseline_variant : str | None
         Optional GNC variant name when ``residual_wrapper=True``.
-    as_gym : bool
-        When True, wraps the environment in :class:`GymVectorAdapter` for
-        direct Gymnasium / SB3 / CleanRL / TorchRL compatibility.
+    as_rsl : bool
+        When True, wraps the environment in :class:`RslVecEnv` (zero-CPU-copy
+        RSL-RL ``VecEnv`` interface returning ``(obs, rew, done, extras)``).
     **kwargs
         Task-specific constructor arguments (e.g. ``benchmark_version`` for
         ``rocket``, ``num_cmgs`` for ``satellite``).
@@ -138,25 +138,8 @@ def make(
         ctrl = build_baseline(task, env, baseline_variant, design=getattr(env, "controller_design", None))
         env = ResidualVecEnv(env, ctrl, residual_rho=residual_rho, task=task)
 
-    if as_gym:
-        from algorithms.adapters.gym_adapter import GymVectorAdapter
+    if as_rsl:
+        from algorithms.train_utils import RslVecEnv
 
-        env = GymVectorAdapter(env)
+        env = RslVecEnv(env)
     return env
-
-
-def register_gym_envs(prefix: str = "AerospaceRL") -> list[str]:
-    """Register all 10 tasks with ``gymnasium`` (when installed) under ``<prefix>/<task>-v0``."""
-    import gymnasium as gym
-
-    registered = []
-    for task_id in sorted(ENV_REGISTRY):
-        gym_id = f"{prefix}/{task_id}-v0"
-        if gym_id not in gym.envs.registry:
-            gym.register(
-                id=gym_id,
-                entry_point="environments:make",
-                kwargs={"task": task_id, "as_gym": True},
-            )
-        registered.append(gym_id)
-    return registered
