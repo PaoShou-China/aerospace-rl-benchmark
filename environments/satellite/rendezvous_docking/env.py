@@ -198,6 +198,7 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         self.completed_returns=torch.zeros_like(self.returns)
         self.completed_episodes=torch.zeros_like(self.episode_length_buf)
         self.completed_successes=torch.zeros_like(self.episode_length_buf)
+        self.completed_metrics={"fuel": torch.zeros_like(self.returns)}
 
         self._seed = seed
         self.extras=dict()
@@ -384,6 +385,7 @@ class _CWHBase(BaseEnv, ResidualActionMixin):
         self.completed_returns+=torch.where(done,self.returns,0.)
         self.completed_episodes+=done.to(torch.long)
         self.completed_successes+=(done&self.complete).to(torch.long)
+        self.completed_metrics["fuel"]+=torch.where(done,self.fuel,0.)
         # snapshot for the step return: reset_idx below clears terminated/truncated
         term_out,trunc_out=self.terminated.clone(),self.truncated.clone()
 
