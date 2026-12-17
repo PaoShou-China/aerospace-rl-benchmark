@@ -89,6 +89,7 @@ def test_run_experiment_supports_tier_and_flashsac_methods():
 
 def test_flashsac_bc_pretrain_huber_and_optimizer_checkpoint(tmp_path):
     from algorithms.flash_sac import FlashSACRunner
+    from algorithms.residual.residual_env import zero_init_policy_output
     from algorithms.train_utils import RslVecEnv
 
     env = SpaceDockingEnv(num_envs=4, backend="cpu", seed=7, domain_randomize=False)
@@ -97,6 +98,9 @@ def test_flashsac_bc_pretrain_huber_and_optimizer_checkpoint(tmp_path):
         "algorithm": {"gamma": 0.99, "batch_size": 8, "utd": 1, "buffer_size": 256, "hidden_dim": 32},
     }
     runner = FlashSACRunner(RslVecEnv(env), cfg, log_dir=str(tmp_path), device="cpu")
+    zero_init_policy_output(runner)
+    det0 = runner.get_inference_policy("cpu")(env.get_observations())
+    assert float(det0.abs().max().item()) == 0.0
     obs = torch.randn(32, 6)
     acts = torch.tanh(torch.randn(32, 3))
     rews = torch.zeros(32)

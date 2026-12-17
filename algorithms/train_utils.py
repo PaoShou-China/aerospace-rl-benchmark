@@ -531,12 +531,15 @@ def run_training(
                 out_c = collect_expert(env, steps=steps_n)
                 obs_seq, acts_seq, rews_seq, dones_seq = out_c[:4]
                 term_seq = out_c[4] if len(out_c) > 4 else dones_seq
+                # Exclude pure timeout auto-reset boundary steps (done & ~term) where
+                # obs_seq[t+1] is the next episode's reset state rather than terminal_obs.
+                valid_trans = ~(dones_seq[:-1].bool() & ~term_seq[:-1].bool())
                 bc_report = runner.bc_pretrain(
-                    obs_seq[:-1],
-                    acts_seq[:-1],
-                    rews_seq[:-1],
-                    obs_seq[1:],
-                    term_seq[:-1],
+                    obs_seq[:-1][valid_trans],
+                    acts_seq[:-1][valid_trans],
+                    rews_seq[:-1][valid_trans],
+                    obs_seq[1:][valid_trans],
+                    term_seq[:-1][valid_trans],
                     epochs=int(bc_cfg.get("epochs", 50)),
                     batch_size=int(bc_cfg.get("batch_size", 2048)),
                     lr=float(bc_cfg.get("lr", 1e-3)),

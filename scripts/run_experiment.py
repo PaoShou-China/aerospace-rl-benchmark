@@ -129,7 +129,8 @@ def _train_one(job, attempts=3):
     attempts=3 + 30s 延迟，覆盖间歇性的 26s 段错误（连续两次同点崩溃的概率低）。
     """
     task, method, seed, tier = job if len(job) == 4 else (*job, None)
-    out = OUT_ROOT / task / method / f"seed_{seed}"
+    base_root = OUT_ROOT / TIER_ALIASES[tier] if tier is not None else OUT_ROOT
+    out = base_root / task / method / f"seed_{seed}"
 
     # 已完成则跳过
     if (out / "run.json").exists():
@@ -286,9 +287,8 @@ def _runner_template(task, method, seed, out, bc_src, tier=None):
             "                         residual_rho=%g, residual_squash='identity', task=_task)" % RESIDUAL_RHO,
             "",
             "overrides['env_wrapper'] = _wrap",
+            "overrides['runner_init_hook'] = zero_init_policy_output",
         ]
-        if method == "residual_ppo":
-            lines.append("overrides['runner_init_hook'] = zero_init_policy_output")
     lines += [
         "",
         "try:",
@@ -306,8 +306,9 @@ def _runner_template(task, method, seed, out, bc_src, tier=None):
 # --------------------------------------------------------------------------- #
 def _eval_one(job):
     """评估一个训练好的 checkpoint 在指定 eval seed 下的表现。"""
-    task, method, seed, eval_seed = job
-    run_dir = OUT_ROOT / task / method / f"seed_{seed}"
+    task, method, seed, eval_seed, tier = job if len(job) == 5 else (*job, None)
+    base_root = OUT_ROOT / TIER_ALIASES[tier] if tier is not None else OUT_ROOT
+    run_dir = base_root / task / method / f"seed_{seed}"
     report = run_dir / f"eval_seed_{eval_seed}.json"
     if report.exists():
         return
@@ -326,24 +327,26 @@ def _eval_one(job):
 # --------------------------------------------------------------------------- #
 def _baseline_one(job):
     """跑经典控制器基线（default + 2 变体）。"""
-    task, variant, eval_seed = job
+    task, variant, eval_seed, tier = job if len(job) == 4 else (*job, None)
+    base_root = OUT_ROOT / TIER_ALIASES[tier] if tier is not None else OUT_ROOT
     name = variant or "default"
-    out = OUT_ROOT / task / "baselines" / name / f"seed_{eval_seed}"
+    out = base_root / task / "baselines" / name / f"seed_{eval_seed}"
     expected = out / (f"baseline_{variant}.json" if variant else "baseline.json")
     if expected.exists() or (out / "baseline.json").exists():
         return
     out.mkdir(parents=True, exist_ok=True)
     # 基线使用与训练相同的环境配置（优先 ppo_scratch/seed_11，回退到任意已有训练 config.json）
-    src = OUT_ROOT / task / "ppo_scratch" / "seed_11" / "config.json"
+    src = base_root / task / "ppo_scratch" / "seed_11" / "config.json"
     if not src.exists():
-        cands = sorted((OUT_ROOT / task).glob("*/*/config.json"))
+        cands = sorted((base_root / task).glob("*/*/config.json"))
         src = cands[0] if cands else src
     if src.exists() and not (out / "config.json").exists():
         shutil.copy(src, out / "config.json")
+    dr_flag = "off" if (tier is not None and TIER_ALIASES[tier] == "T0_nominal") else "on"
     cmd = [
         sys.executable, str(_ROOT / "scripts" / "baseline_eval.py"),
         task, "--out", str(out), "--seed", str(eval_seed),
-        "--domain-randomize", "on",
+        "--domain-randomize", dr_flag,
     ]
     if variant:
         cmd += ["--baseline", variant]
@@ -395,14 +398,17 @@ def main():
 
     # --- 基线 ---
     if args.phase in ("baselines", "all"):
-        jobs = [(t, v, es) for t in args.tasks for v in _baseline_variants(t) for es in args.eval_seeds]
+        jobs = [
+            (t, v, es, args.tier)
+            for t in args.tasks for v in _baseline_variants(t) for es in args.eval_seeds
+        ]
         log(f"=== 基线阶段: {len(jobs)} runs ===")
         _run_pool(jobs, _baseline_one, workers)
 
     # --- 评估 ---
     if args.phase in ("eval", "all"):
         jobs = [
-            (t, m, s, es)
+            (t, m, s, es, args.tier)
             for t in args.tasks for s in args.seeds for m in args.methods for es in args.eval_seeds
         ]
         log(f"=== 评估阶段: {len(jobs)} runs ===")

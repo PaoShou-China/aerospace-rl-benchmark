@@ -534,25 +534,42 @@ def zero_init_policy_output(runner):
 
     Structural to residual RL: the untrained deterministic policy must reproduce
     the base controller trajectory before any learning, and stochastic
-    exploration must be the *only* source of action perturbation.  The
-    Gaussian std is untouched.
+    exploration must be the *only* source of action perturbation. Works for both
+    rsl-rl PPO (``runner.alg.actor.mlp``) and FlashSAC (``runner.actor.net``).
     """
-    actor = runner.alg.actor
-    last = None
-    for module in actor.mlp.modules():
-        if isinstance(module, torch.nn.Linear):
-            last = module
-    if last is None:
-        raise RuntimeError("actor has no linear output layer to zero-initialise")
-    with torch.no_grad():
-        last.weight.zero_()
-        last.bias.zero_()
-    dist = actor.distribution
-    with torch.no_grad():
-        if hasattr(dist, "log_std_param"):
-            std = float(dist.log_std_param.exp().mean())
-        elif hasattr(dist, "std_param"):
-            std = float(dist.std_param.mean())
-        else:
-            std = None
-    return {"zero_init_actor_output": True, "initial_output_std": std}
+    actor = getattr(getattr(runner, "alg", None), "actor", None) or getattr(runner, "actor", None)
+    if actor is not None and hasattr(actor, "mlp"):
+        last = None
+        for module in actor.mlp.modules():
+            if isinstance(module, torch.nn.Linear):
+                last = module
+        if last is None:
+            raise RuntimeError("actor has no linear output layer to zero-initialise")
+        with torch.no_grad():
+            last.weight.zero_()
+            last.bias.zero_()
+        dist = actor.distribution
+        with torch.no_grad():
+            if hasattr(dist, "log_std_param"):
+                std = float(dist.log_std_param.exp().mean())
+            elif hasattr(dist, "std_param"):
+                std = float(dist.std_param.mean())
+            else:
+                std = None
+        return {"zero_init_actor_output": True, "initial_output_std": std}
+
+    if actor is not None and hasattr(actor, "net"):
+        last = None
+        for module in actor.net.modules():
+            if isinstance(module, torch.nn.Linear):
+                last = module
+        if last is None:
+            raise RuntimeError("FlashSAC actor has no linear output layer to zero-initialise")
+        half = last.out_features // 2
+        with torch.no_grad():
+            last.weight[:half].zero_()
+            if last.bias is not None:
+                last.bias[:half].zero_()
+        return {"zero_init_actor_output": True, "initial_output_std": None}
+
+    raise RuntimeError(f"unsupported runner type for zero_init_policy_output: {type(runner).__name__}")
